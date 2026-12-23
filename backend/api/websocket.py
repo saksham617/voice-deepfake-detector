@@ -155,6 +155,10 @@ async def stream(ws: WebSocket) -> None:
 
     # shared state between the receiver task and the inference loop
     pending: dict = {"window": None, "dropped": 0}
+    # Caller ID, if the client sends one -- currently only the Android app does (a web browser
+    # has no phone-call context to report). None here means the auto-logged report below is
+    # created without a phone_number, same as always.
+    session_meta: dict = {"phone_number": None}
     got_window = asyncio.Event()
     stop = asyncio.Event()
 
@@ -167,8 +171,11 @@ async def stream(ws: WebSocket) -> None:
 
                 if (text := msg.get("text")) is not None:
                     data = json.loads(text)
-                    if data.get("type") == "config" and data.get("input_sample_rate"):
-                        chunker.input_sample_rate = int(data["input_sample_rate"])
+                    if data.get("type") == "config":
+                        if data.get("input_sample_rate"):
+                            chunker.input_sample_rate = int(data["input_sample_rate"])
+                        if data.get("phone_number"):
+                            session_meta["phone_number"] = str(data["phone_number"])
                     elif data.get("type") == "end":
                         break
                     continue
@@ -298,7 +305,10 @@ async def stream(ws: WebSocket) -> None:
         # Auto-log one report for the finished session (skipped if nothing was ever scored).
         # Runs regardless of how the session ended (client 'end', disconnect, or error), and a
         # DB failure here must never surface as a WS error — the socket is already closed.
-        await _log_session_report(acc, time.monotonic() - session_start, session_id)
+        await _log_session_report(
+            acc, time.monotonic() - session_start, session_id,
+            phone_number=session_meta["phone_number"],
+        )
 
 
 async def _emit_transcript(ws: WebSocket, transcriber, text: str) -> None:
@@ -329,8 +339,9 @@ def _store_transcript(session_id: str, full_text: str) -> None:
 async def _log_session_report(
     acc, duration_seconds: float, session_id: str, phone_number: str | None = None
 ) -> None:
-    """Persist a report for a completed live-call session. phone_number is None for now —
-    /ws/stream carries no caller ID (see reporting.create_report's docstring)."""
+    """Persist a report for a completed live-call session. phone_number is whatever the client
+    sent in its "config" message (see the receiver() loop above) -- None for clients that have
+    no caller-ID context to report, e.g. a browser tab."""
     kwargs = acc.to_report_kwargs(duration_seconds, phone_number=phone_number)
     if kwargs is None:
         return  # no scored windows -> no meaningful report

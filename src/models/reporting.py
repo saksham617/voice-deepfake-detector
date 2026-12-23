@@ -125,9 +125,10 @@ def create_report(
     """Validate and insert a new report. Returns the stored report (including
     its assigned id and server-set timestamp) as a dict.
 
-    ``phone_number`` is optional caller/contact metadata (the live-call WS has no
-    caller ID today, so auto-created call reports leave it None); ``status`` is the
-    review-workflow state, defaulting to "open".
+    ``phone_number`` is optional caller/contact metadata -- populated for auto-created
+    live-call reports when the client reports a caller ID (currently only the Android
+    app does; a browser tab has none, so its call reports leave this None); ``status``
+    is the review-workflow state, defaulting to "open".
 
     Raises InvalidReportError if report_type/verdict/status aren't in the allowed
     sets above, or confidence_score isn't in [0, 1].

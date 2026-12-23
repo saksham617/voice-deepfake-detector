@@ -13,9 +13,11 @@ import json
 import time
 
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 
 from backend.main import app
+from src.models import reporting
 
 
 def _pcm_int16(seconds: float, sr: int, freq: float = 220.0) -> bytes:
@@ -84,3 +86,31 @@ def test_ws_stream_accepts_upstream_resample():
             first = _drain_scores(ws, expected=1)
             assert first and first[0]["type"] == "score"
             ws.send_text(json.dumps({"type": "end"}))
+
+
+@pytest.mark.parametrize("phone_number", ["+15550100", None])
+def test_ws_stream_report_carries_caller_id(phone_number):
+    """The auto-logged report keeps the caller's number when the client sends one (Android
+    app), and has none when it doesn't (browser tab)."""
+    before = {r["id"] for r in reporting.list_reports()}
+    config = {"type": "config", "input_sample_rate": 16000}
+    if phone_number:
+        config["phone_number"] = phone_number
+
+    with TestClient(app) as client:
+        with client.websocket_connect("/live-call/ws/stream") as ws:
+            ws.receive_json()  # ready
+            ws.send_text(json.dumps(config))
+            ws.send_bytes(_pcm_int16(4.0, 16000))
+            assert _drain_scores(ws, expected=1)
+            ws.send_text(json.dumps({"type": "end"}))
+
+            # The report is written during server-side teardown, which leaving this block
+            # would cancel -- so wait for it here.
+            new: list[dict] = []
+            deadline = time.time() + 10
+            while not new and time.time() < deadline:
+                time.sleep(0.05)
+                new = [r for r in reporting.list_reports() if r["id"] not in before]
+
+    assert [r["phone_number"] for r in new] == [phone_number]
