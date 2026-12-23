@@ -224,10 +224,15 @@ class CallAudioStreamingService : Service() {
         val request = Request.Builder().url(BACKEND_WS_URL).build()
         webSocket = httpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                Log.d(TAG, "WebSocket open; sending sample-rate config")
+                Log.d(TAG, "WebSocket open; sending sample-rate + caller-id config")
                 val config = JSONObject().apply {
                     put("type", "config")
                     put("input_sample_rate", SAMPLE_RATE)
+                    // Lets the backend's auto-logged report for this call carry the real
+                    // caller's number (backend/api/websocket.py reads this off the config
+                    // message), so it shows up linked on the Reports / Number Timeline pages
+                    // instead of with no phone_number.
+                    if (callerNumber != "unknown") put("phone_number", callerNumber)
                 }
                 webSocket.send(config.toString())
             }

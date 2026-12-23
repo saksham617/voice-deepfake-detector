@@ -19,9 +19,24 @@ const TYPE_LABEL: Record<EventType, string> = {
   speaker_verification: "Contact check",
 };
 
+/** See utils/activity.ts's identical helper -- same detection, kept local since this page
+ * doesn't otherwise import from activity.ts (different card layout, not an ActivityItem). */
+function isLiveCallReport(report: BackendReport): boolean {
+  return report.user_notes?.startsWith("Live call:") ?? false;
+}
+
+function typeLabelFor(report: BackendReport): string {
+  if (report.type === "voice" && isLiveCallReport(report)) return "Live call";
+  return TYPE_LABEL[report.type];
+}
+
 function summaryFor(report: BackendReport): string {
   if (report.type === "voice") {
-    return report.verdict === "spoof" ? "AI-generated voice detected" : "Voice check — genuine";
+    const liveCall = isLiveCallReport(report);
+    if (report.verdict === "spoof") {
+      return liveCall ? "AI-generated voice detected on this call" : "AI-generated voice detected";
+    }
+    return liveCall ? "Live call — genuine voice" : "Voice check — genuine";
   }
   if (report.type === "message") {
     return report.verdict === "suspicious" ? "Phishing message flagged" : "Message check — genuine";
@@ -114,7 +129,7 @@ export function NumberTimelinePage() {
           <div className="relative space-y-4 pl-6">
             <div className="absolute bottom-2 left-[11px] top-2 w-px bg-line" />
             {events.map((report) => {
-              const Icon = TYPE_ICON[report.type];
+              const Icon = report.type === "voice" && isLiveCallReport(report) ? PhoneIcon : TYPE_ICON[report.type];
               const styles = TIER_STYLES[verdictToTier(report.verdict)];
               return (
                 <div key={report.id} className="relative">
@@ -126,7 +141,7 @@ export function NumberTimelinePage() {
                   <div className="rounded-2xl border border-line bg-panel p-4">
                     <div className="flex items-center justify-between gap-3">
                       <span className="text-xs font-medium uppercase tracking-wider text-ink-faint">
-                        {TYPE_LABEL[report.type]}
+                        {typeLabelFor(report)}
                       </span>
                       <span className="text-xs text-ink-faint">{formatDateTime(report.timestamp)}</span>
                     </div>
