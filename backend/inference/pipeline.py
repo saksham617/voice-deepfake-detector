@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 import torch
 
 from .classifier import AASISTClassifier
-from .feature_extractor import BaseFeatureExtractor, build_feature_extractor
+from .feature_extractor import BaseFeatureExtractor, build_feature_extractor, uses_final_norm
 
 
 @dataclass
@@ -69,6 +69,8 @@ class DetectionPipeline:
             fe_cfg.layer = bundle.get("layer", fe_cfg.layer)
 
         extractor = build_feature_extractor(fe_cfg, finetuned_state=bundle.get("frontend"))
+        if bundle.get("frontend_model_id"):
+            extractor.final_norm = uses_final_norm(bundle)
 
         if bundle.get("model"):
             # self-describing bundle: build the head to the trained dims, load it

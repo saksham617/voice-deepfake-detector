@@ -34,6 +34,31 @@ DEFAULT_MODEL_IDS = {
 }
 
 
+def select_hidden_layer(out, layer: int, final_norm: bool = True):
+    """Pick a transformer layer's output.
+
+    ``final_norm`` only matters for the last layer: whether to include the encoder's final
+    LayerNorm. ``hidden_states[-1]`` included it in older ``transformers`` versions but not in
+    newer ones (XLS-R std ~0.18 vs ~21), so checkpoints exist that were trained either way. A
+    head fed the other kind gives every clip the same score -- see ``uses_final_norm``.
+    """
+    if final_norm and layer in (-1, len(out.hidden_states) - 1):
+        return out.last_hidden_state
+    return out.hidden_states[layer]
+
+
+def uses_final_norm(checkpoint: dict) -> bool:
+    """Which last-layer features a checkpoint was trained on.
+
+    New checkpoints record it. For older ones this follows what the project's existing files
+    were measured to need: the frozen-frontend ones (epochs 4, 6) use normalised features, the
+    ones with fine-tuned frontend weights (epochs 10, 23) use un-normalised ones.
+    """
+    if "final_norm" in checkpoint:
+        return bool(checkpoint["final_norm"])
+    return checkpoint.get("frontend") is None
+
+
 class BaseFeatureExtractor(abc.ABC):
     feat_dim: int
 
@@ -92,11 +117,13 @@ class Wav2Vec2Extractor(BaseFeatureExtractor):
         device: str = "cpu",
         finetuned_state: dict | None = None,
         quantize: str = "none",
+        final_norm: bool = True,
     ) -> None:
         from transformers import AutoFeatureExtractor, AutoModel  # lazy: heavy, optional dep
 
         self.model_id = model_id
         self.layer = layer
+        self.final_norm = final_norm
         self.frozen = frozen
         self.device = torch.device(device)
 
@@ -150,7 +177,7 @@ class Wav2Vec2Extractor(BaseFeatureExtractor):
             attention_mask=attention_mask,
             output_hidden_states=True,
         )
-        hidden = out.hidden_states[self.layer]  # (1, T, H)
+        hidden = select_hidden_layer(out, self.layer, self.final_norm)  # (1, T, H)
         return hidden.squeeze(0).float().cpu().contiguous()
 
 

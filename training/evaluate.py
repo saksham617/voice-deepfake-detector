@@ -51,6 +51,7 @@ def score_manifest(checkpoint: str | Path, manifest: str | Path, device: str = "
 
     from backend.audio import resample_to_16k
     from training.dataset import read_manifest
+    from backend.inference.feature_extractor import uses_final_norm
     from training.model import EndToEndDetector
 
     # mmap=True keeps the 1.2 GB checkpoint tensors on disk instead of copying them into RAM;
@@ -69,6 +70,7 @@ def score_manifest(checkpoint: str | Path, manifest: str | Path, device: str = "
 
     det = EndToEndDetector(model_id=fe["model_id"], layer=fe["layer"],
                            embed_dim=embed_dim, num_classes=num_classes)
+    det.final_norm = uses_final_norm(ckpt)
     if ckpt.get("frontend"):
         det.frontend.load_state_dict(ckpt["frontend"], strict=False)
     det.classifier.load_state_dict(ckpt["model"], strict=False)

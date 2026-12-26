@@ -154,6 +154,7 @@ def _run_frozen(cfg, device, args) -> float:
                            "num_classes": cfg["classifier"]["num_classes"],
                            "frontend_model_id": cfg["frontend"]["model_id"],
                            "layer": cfg["frontend"]["layer"],
+                           "final_norm": True,
                        })
 
 
@@ -302,6 +303,10 @@ def _train_loop(cfg, args, model, loss_fn, opt, tr_dl, dv_dl, device, scorer,
             on_epoch_start(start_ep)  # unfreeze frontend + rebuild opt before loading weights
         if hasattr(model, "classifier") and "model" in w:
             model.classifier.load_state_dict(w["model"])
+            if hasattr(model, "final_norm"):
+                from backend.inference.feature_extractor import uses_final_norm
+
+                model.final_norm = uses_final_norm(w)
             if w.get("frontend") is not None:
                 model.frontend.load_state_dict(w["frontend"])
         else:

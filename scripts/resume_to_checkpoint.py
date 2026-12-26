@@ -16,9 +16,12 @@ overwrites it in the same format).
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,12 +60,16 @@ def main() -> int:
         m = torch.load(args.meta_from, map_location="cpu", weights_only=False)
         meta = {k: m.get(k) for k in
                 ("frontend_model_id", "layer", "feat_dim", "embed_dim", "num_classes")}
+        from backend.inference.feature_extractor import uses_final_norm
+
+        meta["final_norm"] = uses_final_norm(m)
 
     out = {
         "model": classifier,
         "frontend": frontend,
         "frontend_model_id": meta.get("frontend_model_id", "facebook/wav2vec2-xls-r-300m"),
         "layer": meta.get("layer", -1),
+        "final_norm": meta.get("final_norm", True),
         "feat_dim": meta.get("feat_dim", 1024),
         "embed_dim": meta.get("embed_dim", center.shape[-1]),
         "num_classes": meta.get("num_classes", 2),
