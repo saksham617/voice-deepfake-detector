@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 
 import torch
 
+from . import layer_probe
 from .classifier import AASISTClassifier
 from .feature_extractor import BaseFeatureExtractor, build_feature_extractor, uses_final_norm
 
@@ -60,6 +61,17 @@ class DetectionPipeline:
                     bundle = loaded
             except Exception as exc:  # noqa: BLE001
                 print(f"[DetectionPipeline] could not read checkpoint {ckpt_path}: {exc}")
+
+        if bundle.get("kind") == layer_probe.KIND:
+            print("[DetectionPipeline] layer-probe scoring")
+            return cls(
+                extractor=layer_probe.LayerProbeExtractor(
+                    bundle["frontend_model_id"], bundle["layers"],
+                    quantize=cfg.feature_extractor.quantize),
+                classifier=layer_probe.LayerProbeClassifier(bundle).to(cfg.classifier.device),
+                min_samples=cfg.audio.chunk_samples,
+                device=cfg.classifier.device,
+            )
 
         fe_cfg = cfg.feature_extractor
         if bundle.get("frontend_model_id"):
