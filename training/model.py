@@ -13,6 +13,7 @@ import torch
 import torch.nn as nn
 
 from backend.inference.classifier import AASISTClassifier
+from backend.inference.feature_extractor import select_hidden_layer
 
 
 class EndToEndDetector(nn.Module):
@@ -32,6 +33,7 @@ class EndToEndDetector(nn.Module):
         self.frontend = AutoModel.from_pretrained(model_id)
         self.model_id = model_id
         self.layer = layer
+        self.final_norm = True  # see uses_final_norm(); overridden when loading a checkpoint
         feat_dim = int(self.frontend.config.hidden_size)
         self.classifier = AASISTClassifier(
             feat_dim=feat_dim, embed_dim=embed_dim, num_classes=num_classes
@@ -58,7 +60,7 @@ class EndToEndDetector(nn.Module):
         ctx = torch.enable_grad() if self.frontend_trainable else torch.no_grad()
         with ctx:
             out = self.frontend(x, output_hidden_states=True)
-            feats = out.hidden_states[self.layer]  # (B, T', H)
+            feats = select_hidden_layer(out, self.layer, self.final_norm)  # (B, T', H)
         return feats if self.frontend_trainable else feats.detach()
 
     def forward(self, wav_batch: torch.Tensor, return_embedding: bool = False):
@@ -80,6 +82,7 @@ class EndToEndDetector(nn.Module):
             "frontend": move(self.frontend.state_dict()) if self.frontend_trainable else None,
             "frontend_model_id": self.model_id,
             "layer": self.layer,
+            "final_norm": self.final_norm,
             "feat_dim": self.feat_dim,
             "embed_dim": self.classifier.embed_dim,
             "num_classes": self.classifier.num_classes,

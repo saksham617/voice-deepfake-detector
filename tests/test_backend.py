@@ -1,6 +1,6 @@
 """Tests for the FastAPI inference backend (backend/main.py).
 
-Uses the real trained CNN checkpoint and real dataset audio files -- no
+Uses the real trained checkpoint and real dataset audio files -- no
 mocking of the model or preprocessing -- consistent with how every other
 smoke test in this project verifies against the actual inference pipeline
 rather than a stub.
@@ -20,7 +20,11 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
-from backend.api.legacy import GENERIC_PREDICTION_ERROR_DETAIL, MAX_UPLOAD_SIZE_BYTES
+from backend.api.legacy import (
+    GENERIC_PREDICTION_ERROR_DETAIL,
+    MAX_UPLOAD_SIZE_BYTES,
+    NO_SPEECH_ERROR_DETAIL,
+)
 from backend.main import app
 from src.data.asvspoof_cm_loader import load_train_protocol
 
@@ -114,8 +118,8 @@ def test_predict_rejects_oversized_upload(client):
 
 
 def test_predict_returns_generic_error_without_leaking_exception_details(client):
-    """A valid extension but unparseable content should fail inside
-    predict_audio(), and the client must see only the generic message --
+    """A valid extension but unparseable content should fail while the
+    audio is being read, and the client must see only the generic message --
     not the underlying library's exception text (e.g. file paths, the
     exception class name, or soundfile's own error string)."""
     corrupt_file = io.BytesIO(b"this is not a real wav file, just garbage bytes")
@@ -125,3 +129,31 @@ def test_predict_returns_generic_error_without_leaking_exception_details(client)
     # Exact equality: proves both that the generic message is present AND
     # that nothing else (no extra leaked text/fields) is in the body.
     assert response.json() == {"detail": GENERIC_PREDICTION_ERROR_DETAIL}
+
+
+def test_predict_refuses_to_judge_a_recording_without_speech(client, monkeypatch):
+    from backend.audio import SileroVAD
+
+    monkeypatch.setattr("backend.main.get_vad", lambda: SileroVAD())  # off by default in tests
+    with open(_PROJECT_ROOT / "tests" / "fixtures" / "background_noise.wav", "rb") as f:
+        response = client.post("/predict", files={"file": ("noise.wav", f, "audio/wav")})
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": NO_SPEECH_ERROR_DETAIL}
+
+
+def test_predict_is_unavailable_without_a_trained_model(client, bonafide_path, monkeypatch):
+    """An untrained model would answer with noise that looks like a verdict."""
+    monkeypatch.setattr(app.state, "model_ready", False)
+    with open(bonafide_path, "rb") as f:
+        response = client.post("/predict", files={"file": ("a.flac", f, "audio/flac")})
+
+    assert response.status_code == 503
+
+
+def test_live_calls_and_uploads_use_the_layer_probe(client):
+    from backend.inference.layer_probe import LayerProbeClassifier
+    from backend.main import get_pipeline
+
+    assert get_pipeline().trained
+    assert isinstance(get_pipeline().classifier, LayerProbeClassifier)

@@ -6,7 +6,7 @@ from .feature_extractor import (
     build_feature_extractor,
 )
 from .classifier import AASISTClassifier
-from .pipeline import DetectionPipeline, ChunkResult
+from .pipeline import ChunkResult, DetectionPipeline, NoSpeechError
 
 __all__ = [
     "BaseFeatureExtractor",
@@ -17,4 +17,5 @@ __all__ = [
     "AASISTClassifier",
     "DetectionPipeline",
     "ChunkResult",
+    "NoSpeechError",
 ]

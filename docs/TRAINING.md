@@ -1,7 +1,8 @@
 # Training the VoiceGuard detector
 
-The live pipeline auto-loads `backend/models/aasist_indicw2v.pt` if present
-(`classifier.checkpoint` in `config/config.yaml`). Until one exists, `fake_prob` is noise.
+The app's current model is `backend/models/layer_probe.pt`, trained by
+`python -m training.layer_probe`. This page covers the earlier AASIST model; to serve one, set
+`classifier.checkpoint` in `config/config.yaml` to `backend/models/aasist_indicw2v.pt`.
 If the frontend was fine-tuned, its weights ride inside the same file and
 `DetectionPipeline.from_config` applies them over `config.yaml`.
 

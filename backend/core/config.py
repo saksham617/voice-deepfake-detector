@@ -78,7 +78,7 @@ class NoiseGuardConfig:
 class ClassifierConfig:
     embed_dim: int = 256
     num_classes: int = 2
-    checkpoint: str = "backend/models/aasist_indicw2v.pt"
+    checkpoint: str = "backend/models/layer_probe.pt"
     device: str = "cpu"
 
     @property

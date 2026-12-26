@@ -74,10 +74,14 @@ def _send_paced(ws, pcm: bytes, sr: int = 16000):
 
 
 def _drain(ws, n_events: int, timeout: float = 10.0) -> list[dict]:
+    """Collect per-window events. Transcript messages come from an independent path and
+    interleave with these at arbitrary points, so they're not counted."""
     out: list[dict] = []
     deadline = time.time() + timeout
     while len(out) < n_events and time.time() < deadline:
-        out.append(ws.receive_json())
+        event = ws.receive_json()
+        if event["type"] != "transcript":
+            out.append(event)
     return out
 
 

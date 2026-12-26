@@ -3,14 +3,13 @@
 Serves two subsystems from one process:
 
   * the primary detection API at the app root (/predict,
-    /enroll_speaker, /verify_speaker, /report(s), /health) -- CNN spoof
+    /enroll_speaker, /verify_speaker, /report(s), /health) -- spoof
     detection + ECAPA-TDNN speaker verification + reporting. This is the
     contract the deployed React frontend depends on
     (frontend/src/types/prediction.ts); see backend/api/legacy.py.
 
-  * VoiceGuard's live-call streaming subsystem under /live-call -- AASIST
-    over a wav2vec2/IndicWav2Vec SSL frontend, scored per chunk over
-    WebSocket with a rolling risk engine, plus its own static demo UI
+  * VoiceGuard's live-call streaming subsystem under /live-call -- the same
+    detection model as /predict, scored per chunk over WebSocket with a rolling risk engine, plus its own static demo UI
     (frontend/live-call/{index,caller,receiver}.html). See
     backend/api/rest.py, backend/api/websocket.py, backend/inference/,
     backend/scoring/, backend/alerts/.
@@ -31,7 +30,6 @@ from backend.core import get_config
 from src.models import message_detection as md
 from src.models import reporting
 from src.models import speaker_verification as sv
-from src.models.inference import ensure_model_loaded
 
 logger = logging.getLogger("backend")
 logger.setLevel(logging.INFO)
@@ -69,8 +67,8 @@ _vad_loaded = _VAD_UNSET
 
 
 def get_pipeline():
-    """App-scoped singleton so the live-call AASIST + SSL frontend weights
-    load once, not per WebSocket connection."""
+    """App-scoped singleton shared by live calls and /predict, so the large speech
+    encoder is loaded once."""
     global _pipeline
     if _pipeline is None:
         from backend.inference import DetectionPipeline
@@ -131,12 +129,15 @@ async def lifespan(app: FastAPI):
     Each subsystem is independent: one failing to load doesn't block the
     others, and each is reported separately on /health."""
     try:
-        device = ensure_model_loaded()
-        app.state.model_ready = True
-        logger.info("CNN spoof-detection model loaded successfully on device=%s", device)
+        # An untrained pipeline still runs but its output is noise, so it isn't "ready".
+        app.state.model_ready = get_pipeline().trained
+        if app.state.model_ready:
+            logger.info("voice detection model loaded: %s", get_config().classifier.checkpoint)
+        else:
+            logger.error("no trained voice model at %s", get_config().classifier.checkpoint)
     except Exception:
         app.state.model_ready = False
-        logger.exception("CNN spoof-detection model failed to load at startup")
+        logger.exception("voice detection model failed to load at startup")
 
     try:
         sv.ensure_model_loaded()
@@ -163,7 +164,7 @@ async def lifespan(app: FastAPI):
         logger.exception("reports database failed to initialize at startup")
 
     try:
-        get_pipeline()  # warm the live-call AASIST + SSL frontend
+        get_pipeline()  # already warm unless it failed above
         get_vad()  # warm the VAD gate (no-op if vad.enabled=false)
         get_webhook()
         engine = get_transcription_engine()  # warm ASR (loads a local model once, if any)
