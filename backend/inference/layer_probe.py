@@ -10,6 +10,8 @@ Checkpoints are plain dicts with ``kind == "layer_probe"`` (see ``training/layer
 
 from __future__ import annotations
 
+import threading
+
 import torch
 
 from .feature_extractor import BaseFeatureExtractor, _as_mono_1d
@@ -33,6 +35,7 @@ class LayerStats:
         self.model, self.layers = model.eval(), list(layers)
         del model.encoder.layers[max(layers):]
         self._out: dict[int, torch.Tensor] = {}
+        self._lock = threading.Lock()  # hooks write to _out; calls and uploads share one model
         for n in self.layers:
             model.encoder.layers[n - 1].register_forward_hook(self._hook(n))
 
@@ -45,9 +48,10 @@ class LayerStats:
     @torch.inference_mode()
     def __call__(self, wavs: torch.Tensor) -> torch.Tensor:
         """(B, T) normalised audio -> (B, n_layers, 2 * hidden)."""
-        self._out.clear()
-        self.model(wavs)
-        return torch.stack([self._out[n] for n in self.layers], dim=1)
+        with self._lock:
+            self._out.clear()
+            self.model(wavs)
+            return torch.stack([self._out[n] for n in self.layers], dim=1)
 
 
 class LayerProbeExtractor(BaseFeatureExtractor):
@@ -82,3 +86,8 @@ class LayerProbeClassifier(torch.nn.Module):
     @torch.inference_mode()
     def fake_prob(self, features: torch.Tensor) -> torch.Tensor:
         return torch.sigmoid(self.slope * (self.score(features) - self.cutoff))
+
+    def clip_prob(self, features: torch.Tensor) -> torch.Tensor:
+        """(n_windows, n_layers, 2 * hidden) -> one probability from the mean window score
+        (the score is linear, so averaging features averages scores)."""
+        return self.fake_prob(features.mean(0))

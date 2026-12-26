@@ -1,14 +1,14 @@
 # VoiceGuard
 
 Real-time AI voice-cloning / deepfake detection for live calls. Incoming call audio is
-streamed to a backend that runs **wav2vec2 → AASIST** inference on 4 s chunks and returns a
+streamed to a backend that runs **XLS-R layer-probe** inference on 4 s chunks and returns a
 rolling **spoof-risk score**, raising a **HIGH alert** (and firing a webhook) when synthetic
 speech is sustained.
 
-- **Detection:** an SSL wav2vec2 frontend (XLS-R / IndicWav2Vec / wav2vec2-base) → vendored
-  **AASIST** spectro-temporal graph-attention backend → OC-Softmax → `fake_prob = P(spoof)`.
-  The shipped checkpoint (`backend/models/aasist_indicw2v.pt`) is XLS-R-300m fine-tuned on
-  4 s crops — `DetectionPipeline` auto-loads whichever frontend the checkpoint bundles.
+- **Detection:** linear classifiers on layers 8-18 of a frozen XLS-R-300m speech encoder,
+  averaged (`backend/models/layer_probe.pt`), for both live calls and uploads. See
+  [RESULTS.md](./RESULTS.md) for accuracy and limits. The earlier fine-tuned XLS-R + **AASIST**
+  model still loads if `classifier.checkpoint` points at `backend/models/aasist_indicw2v.pt`.
 - **Real-time:** at `chunk_seconds: 4.0` / `hop_seconds: 1.0` (matching the checkpoint's
   training crops), inference runs ~300-500 ms per chunk on CPU — well inside the 1 s hop. The
   WS handler drops stale windows and runs inference off the receive loop so latency stays
@@ -74,7 +74,8 @@ synthetic AI-voice clip via `--use-file-for-fake-audio-capture`): connect → PC
 
 ## Train the detector
 
-The live pipeline auto-loads `backend/models/aasist_indicw2v.pt`. To produce one, run
+The app's current model is trained with `python -m training.layer_probe` (see its docstring).
+To train the earlier AASIST model (`backend/models/aasist_indicw2v.pt`), run
 `notebooks/train_kaggle.ipynb` on a GPU (Kaggle P100/T4) — it pulls data from HF, generates
 content-matched fakes, fine-tunes wav2vec2 + AASIST with RawBoost + OC-Softmax, and evaluates
 per dataset/language. Download the checkpoint into `backend/models/`. See

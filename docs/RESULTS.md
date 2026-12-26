@@ -2,7 +2,7 @@
 
 Linear classifiers on layers 8-18 of frozen XLS-R-300m, averaged
 (`backend/inference/layer_probe.py`, trained by `training/layer_probe.py`). Every earlier
-checkpoint used only the last layer.
+checkpoint used only the last layer. The app uses it for both live calls and file uploads.
 
 ## 93 real-world clips (61 fake, 32 real)
 
@@ -10,7 +10,7 @@ Simulated live call: 4 s windows every 1 s, first 20 s of each clip, through the
 
 | model | fakes reaching HIGH | real voices reaching HIGH |
 |---|---|---|
-| epoch 10 (`aasist_indicw2v.pt`, app default) | 11 / 61 | 1 / 32 |
+| epoch 10 (`aasist_indicw2v.pt`, the previous app default) | 11 / 61 | 1 / 32 |
 | epoch 6 | 4 / 61 | 0 / 32 |
 | **layer probe** | **50 / 61** | **0 / 32** |
 
@@ -18,6 +18,10 @@ A near-identical model from the same data (different held-out tools) scored whol
 three windows, with the cutoff fixed beforehand on held-out training sources: 58 / 61 fakes
 flagged, 0 / 32 real. EER 2.4%, against 21.6% for epoch 6. No ElevenLabs audio, the tool behind
 the test fakes, was used in training.
+
+Uploaded whole to the app's `/predict` on the same clips (3-10 windows spread over each file,
+windows without speech skipped): **59 / 61 fakes flagged, 0 / 32 real voices flagged**, about 1 s
+per upload on a laptop CPU.
 
 ## ML-ITW (independent; never trained on)
 

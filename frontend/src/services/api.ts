@@ -150,6 +150,13 @@ async function realPredict(
     );
   }
 
+  if (response.status === 422) {
+    throw new ApiError(
+      "server",
+      "No speech was found in this recording. Try one where someone is talking.",
+    );
+  }
+
   if (!response.ok) {
     throw new ApiError(
       "server",

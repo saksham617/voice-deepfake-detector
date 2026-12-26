@@ -1,10 +1,12 @@
 import copy
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
 import torch
 from transformers import Wav2Vec2Config, Wav2Vec2Model
 
+from backend.inference import DetectionPipeline, NoSpeechError
 from backend.inference.layer_probe import LayerProbeClassifier, LayerStats, normalise
 from training.layer_probe import WINDOW, degrade, fit
 
@@ -50,3 +52,57 @@ def test_degrade_keeps_length_and_is_finite():
     for seed in range(12):
         out = degrade(w, np.random.default_rng(seed))
         assert out.shape == (WINDOW,) and np.isfinite(out).all()
+
+
+def test_layer_stats_are_safe_to_share_between_threads(model):
+    """A live call and an upload can score at the same moment with the same model."""
+    stats = LayerStats(copy.deepcopy(model), [1, 3])
+    xs = [normalise(torch.randn(1, 4000)) for _ in range(40)]
+    expected = [stats(x) for x in xs]
+    with ThreadPoolExecutor(8) as ex:
+        for got, want in zip(ex.map(stats, xs), expected):
+            assert torch.allclose(got, want, atol=1e-5)
+
+
+class _Recorder:
+    def __init__(self):
+        self.windows = []
+
+    def extract(self, wav):
+        self.windows.append(wav)
+        return wav[None]
+
+
+class _MeanLevel:
+    def fake_prob(self, features):
+        return features.mean((-1, -2))
+
+
+def _pipeline():
+    return DetectionPipeline(_Recorder(), _MeanLevel(), min_samples=100)
+
+
+@pytest.mark.parametrize("length, count", [(30, 1), (100, 1), (150, 3), (300, 3), (550, 6), (9000, 10)])
+def test_clip_windows_cover_the_recording(length, count):
+    pipe = _pipeline()
+    wav = torch.arange(1.0, length + 1)
+    pipe.infer_clip(wav)
+    got = pipe.extractor.windows
+    assert len(got) == count and all(len(w) == 100 for w in got)
+    assert got[0][0] == wav[0]
+    if length >= 100:
+        assert got[-1][-1] == wav[-1]
+    else:  # short clips repeat instead of being padded with silence
+        assert torch.equal(got[0][length:2 * length], wav)
+
+
+def test_clip_scores_only_the_windows_with_speech():
+    class Vad:
+        def is_speech(self, w):
+            return bool(w.max() > 0)
+
+    wav = torch.cat([torch.zeros(200), torch.full((100,), 0.8)])
+    assert _pipeline().infer_clip(wav, vad=Vad()) == pytest.approx(0.8)
+    for silent in (torch.zeros(300), torch.zeros(0)):
+        with pytest.raises(NoSpeechError):
+            _pipeline().infer_clip(silent, vad=Vad())

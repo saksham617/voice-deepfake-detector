@@ -8,6 +8,7 @@ offline scripts / evaluation.
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass, field
 
@@ -16,6 +17,15 @@ import torch
 from . import layer_probe
 from .classifier import AASISTClassifier
 from .feature_extractor import BaseFeatureExtractor, build_feature_extractor, uses_final_norm
+
+
+# A recording is judged on windows spread evenly from start to end: at least 3 (how the model
+# was benchmarked), more for longer files, capped so an upload stays a few seconds of CPU.
+MIN_CLIP_WINDOWS, MAX_CLIP_WINDOWS = 3, 10
+
+
+class NoSpeechError(ValueError):
+    """Nothing in the recording sounds like speech, so there is no voice to judge."""
 
 
 @dataclass
@@ -41,6 +51,7 @@ class DetectionPipeline:
         self.min_samples = min_samples
         self.device = torch.device(device)
         self._counter = 0
+        self.trained = False  # set when a trained checkpoint was loaded
 
     @classmethod
     def from_config(cls, cfg) -> "DetectionPipeline":
@@ -64,7 +75,7 @@ class DetectionPipeline:
 
         if bundle.get("kind") == layer_probe.KIND:
             print("[DetectionPipeline] layer-probe scoring")
-            return cls(
+            pipeline = cls(
                 extractor=layer_probe.LayerProbeExtractor(
                     bundle["frontend_model_id"], bundle["layers"],
                     quantize=cfg.feature_extractor.quantize),
@@ -72,7 +83,10 @@ class DetectionPipeline:
                 min_samples=cfg.audio.chunk_samples,
                 device=cfg.classifier.device,
             )
+            pipeline.trained = True
+            return pipeline
 
+        trained = bool(bundle.get("model"))
         fe_cfg = cfg.feature_extractor
         if bundle.get("frontend_model_id"):
             fe_cfg = copy.copy(fe_cfg)
@@ -115,12 +129,39 @@ class DetectionPipeline:
         import gc
         gc.collect()
 
-        return cls(
+        pipeline = cls(
             extractor=extractor,
             classifier=classifier,
             min_samples=cfg.audio.chunk_samples,
             device=cfg.classifier.device,
         )
+        pipeline.trained = trained
+        return pipeline
+
+    def infer_clip(self, waveform: torch.Tensor, vad=None) -> float:
+        """Fake probability for a whole recording of any length (16 kHz mono).
+
+        ``vad`` (optional) drops windows without speech; raises ``NoSpeechError`` if none is left.
+        """
+        wav = torch.as_tensor(waveform, dtype=torch.float32).reshape(-1)
+        size = self.min_samples
+        if wav.numel() == 0:
+            raise NoSpeechError("the recording is empty")
+        if wav.numel() <= size:  # repeat short clips, as in training, rather than add silence
+            windows = [wav.repeat(math.ceil(size / wav.numel()))[:size]]
+        else:
+            n = min(max(math.ceil(wav.numel() / size), MIN_CLIP_WINDOWS), MAX_CLIP_WINDOWS)
+            starts = torch.linspace(0, wav.numel() - size, n).long().tolist()
+            windows = [wav[s:s + size] for s in starts]
+        if vad is not None:
+            windows = [w for w in windows if vad.is_speech(w)]
+            if not windows:
+                raise NoSpeechError("no speech found in the recording")
+
+        features = torch.stack([self.extractor.extract(w) for w in windows]).to(self.device)
+        if hasattr(self.classifier, "clip_prob"):
+            return float(self.classifier.clip_prob(features))
+        return float(self.classifier.fake_prob(features).mean())
 
     def infer_chunk(self, waveform: torch.Tensor) -> ChunkResult:
         t0 = time.perf_counter()

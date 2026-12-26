@@ -74,7 +74,7 @@ export const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024;
 /**
  * Display label for the active detection model. The API doesn't return a
  * model identifier, so this mirrors what backend/api/legacy.py actually runs
- * (src.models.inference.predict_audio, a CNN spoof classifier) as a static
+ * (backend/models/layer_probe.pt, also used for live calls) as a static
  * label for the "Quick metrics" row.
  */
-export const MODEL_NAME = "CNN Spoof Detector";
+export const MODEL_NAME = "XLS-R Layer Probe";

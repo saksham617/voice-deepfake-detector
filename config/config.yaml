@@ -27,7 +27,9 @@ feature_extractor:
 classifier:
   embed_dim: 256              # AASIST SSL_BACKEND_aasist output dim
   num_classes: 2              # [bonafide, spoof]
-  checkpoint: backend/models/aasist_indicw2v.pt   # created by training/ (absent on Day 1)
+  # Used for live calls and file uploads. The checkpoint picks its own frontend and overrides
+  # feature_extractor above. Made by training/layer_probe.py; previous model: aasist_indicw2v.pt
+  checkpoint: backend/models/layer_probe.pt
   device: cpu                 # cpu | cuda
 
 vad:

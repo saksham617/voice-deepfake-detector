@@ -10,6 +10,7 @@ The streaming path is in ``websocket.py``.
 from __future__ import annotations
 
 import io
+import time
 
 import numpy as np
 import soundfile as sf
@@ -66,12 +67,12 @@ async def score(file: UploadFile = File(...)) -> JSONResponse:
 
         wav = resample_to_16k(np.asarray(wav), sr)
 
-    result = get_pipeline().infer_chunk(torch.from_numpy(np.asarray(wav, dtype="float32")))
+    started = time.perf_counter()
+    prob = get_pipeline().infer_clip(torch.from_numpy(np.asarray(wav, dtype="float32")))
     return JSONResponse(
         {
-            "fake_prob": round(result.fake_prob, 4),
-            "n_samples": result.n_samples,
-            "n_frames": result.n_frames,
-            "latency_ms": round(result.latency_ms, 1),
+            "fake_prob": round(prob, 4),
+            "n_samples": len(wav),
+            "latency_ms": round((time.perf_counter() - started) * 1000.0, 1),
         }
     )
