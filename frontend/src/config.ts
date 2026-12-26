@@ -77,4 +77,4 @@ export const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024;
  * (backend/models/layer_probe.pt, also used for live calls) as a static
  * label for the "Quick metrics" row.
  */
-export const MODEL_NAME = "XLS-R Layer Probe";
+export const MODEL_NAME = "XLS-R Probe";
