@@ -117,6 +117,13 @@ class ServerConfig:
 
 
 @dataclass
+class AuthConfig:
+    enabled: bool = False      # require an account; turn on for any server others can reach
+    signup_open: bool = True   # False: only `python -m backend.accounts create` adds accounts
+    session_days: int = 30
+
+
+@dataclass
 class TranscriptionConfig:
     # Live call transcription (backend/audio/transcriber.py). Runs on its OWN never-drop path
     # alongside — never inside — the risk-scoring loop, so it can lag without dropping audio.
@@ -142,6 +149,7 @@ class Config:
     vad: VADConfig = field(default_factory=VADConfig)
     transcription: TranscriptionConfig = field(default_factory=TranscriptionConfig)
     noise_guard: NoiseGuardConfig = field(default_factory=NoiseGuardConfig)
+    auth: AuthConfig = field(default_factory=AuthConfig)
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "Config":
@@ -155,6 +163,7 @@ class Config:
             vad=VADConfig(**raw.get("vad", {})),
             transcription=TranscriptionConfig(**raw.get("transcription", {})),
             noise_guard=NoiseGuardConfig(**raw.get("noise_guard", {})),
+            auth=AuthConfig(**raw.get("auth", {})),
         )
 
 

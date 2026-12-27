@@ -1,4 +1,5 @@
 import { NavLink } from "react-router-dom";
+import { useAccount } from "./AuthGate";
 import {
   ActivityIcon,
   ContactsIcon,
@@ -32,6 +33,8 @@ function navLinkClass({ isActive }: { isActive: boolean }) {
 
 /** Persistent left-hand navigation. Stays mounted across every route. */
 export function Sidebar() {
+  const { email, signOut } = useAccount();
+
   return (
     <aside className="w-[220px] shrink-0 bg-panel border-r border-line flex flex-col font-plexSans">
       <div className="flex items-center gap-2.5 px-4 py-4 border-b border-line">
@@ -58,6 +61,21 @@ export function Sidebar() {
           Settings
         </NavLink>
       </div>
+
+      {email && (
+        <div className="border-t border-line px-4 py-3">
+          <p className="truncate text-[12px] text-ink-dim" title={email}>
+            {email}
+          </p>
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            className="mt-1 text-[12px] font-medium text-ink underline-offset-2 hover:underline"
+          >
+            Sign out
+          </button>
+        </div>
+      )}
 
       <div className="flex items-center gap-2 px-4 py-4 border-t border-line">
         <span className="h-1.5 w-1.5 rounded-full bg-safe animate-glowpulse" />

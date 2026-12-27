@@ -43,7 +43,8 @@ def verdict_for_level(level: RiskLevel) -> str:
 class SessionRiskAccumulator:
     """Accumulates the per-window risk states of one live-call session."""
 
-    def __init__(self) -> None:
+    def __init__(self, user_id: int | None = None) -> None:
+        self.user_id = user_id  # the account the report will belong to
         self.scored_windows = 0
         self.peak_score = 0.0
         self.peak_level = RiskLevel.NONE
@@ -80,4 +81,5 @@ class SessionRiskAccumulator:
             "confidence_score": round(self.peak_score, 4),
             "user_notes": notes,
             "phone_number": phone_number,
+            "user_id": self.user_id,
         }

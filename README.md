@@ -63,6 +63,7 @@ recognised by its recording quality.
 - **Contacts:** enroll a voice, then check whether a new recording is the same person.
 - **Message check:** flag phishing language in a text message.
 - **Reports:** finished live calls are logged automatically.
+- **Accounts:** optional login; each person sees only their own reports and contacts.
 - **Android app** (`android-app/`, experimental): call screening and a live risk overlay.
 
 ## Run it
@@ -90,12 +91,16 @@ VITE_USE_MOCK=false npm run dev
 Open http://localhost:5173. Without `VITE_USE_MOCK=false` the site shows sample results instead of
 using the detector.
 
+Login is off by default for local use. To turn it on, start the backend with
+`VG_AUTH__ENABLED=true`. Do this for any server other people can reach.
+
 To host it, see [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## API
 
 | | |
 |---|---|
+| `POST /auth/signup`, `POST /auth/login`, `POST /auth/logout` | Accounts; other calls then need `Authorization: Bearer <token>` |
 | `POST /predict` | Check a recording (`file`) |
 | `WS /live-call/ws/stream` | Stream call audio, receive a risk score every second |
 | `POST /enroll_speaker`, `POST /verify_speaker`, `GET /contacts` | Voice enrollment and matching |

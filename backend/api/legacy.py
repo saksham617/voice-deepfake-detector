@@ -30,10 +30,11 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from backend.api.auth import UserId, require_user
 from backend.audio import resample_to_16k
 from src.models import message_detection as md
 from src.models import reporting
@@ -41,7 +42,8 @@ from src.models import speaker_verification as sv
 
 logger = logging.getLogger("backend")
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_user)])  # every route here needs a login
+public_router = APIRouter()  # except these
 
 # What the audio loader (librosa/soundfile) can decode natively, no
 # transcoding needed -- WAV always, FLAC and MP3 via libsndfile 1.1+.
@@ -136,7 +138,7 @@ class ReportResponse(BaseModel):
     status: str = "open"
 
 
-@router.get("/health")
+@public_router.get("/health")
 def health(request: Request) -> JSONResponse:
     """Reports whether the models actually loaded at startup, not just that
     the process is running -- so a load balancer/host treats a failed model
@@ -297,20 +299,20 @@ def predict(request: Request, file: UploadFile = File(...)) -> PredictionRespons
 
 
 @router.get("/contacts", response_model=list[ContactResponse])
-def list_contacts(request: Request) -> list[ContactResponse]:
+def list_contacts(request: Request, user_id: UserId) -> list[ContactResponse]:
     _require_speaker_model_ready(request)
-    return [ContactResponse(**c) for c in sv.list_enrolled_speakers()]
+    return [ContactResponse(**c) for c in sv.list_enrolled_speakers(user_id)]
 
 
 @router.post("/enroll_speaker", response_model=EnrollSpeakerResponse)
 def enroll_speaker(
-    request: Request, name: str = Form(...), file: UploadFile = File(...)
+    request: Request, user_id: UserId, name: str = Form(...), file: UploadFile = File(...)
 ) -> EnrollSpeakerResponse:
     _require_speaker_model_ready(request)
 
     tmp_path = _receive_audio_upload(file)
     try:
-        result = sv.enroll_speaker(name, tmp_path)
+        result = sv.enroll_speaker(name, tmp_path, user_id=user_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     except sv.AudioDecodeError:
@@ -331,13 +333,13 @@ def enroll_speaker(
 # sv.verify_speaker as the lookup key works unchanged.
 @router.post("/verify_speaker", response_model=VerifySpeakerResponse)
 def verify_speaker(
-    request: Request, contact_id: str = Form(...), file: UploadFile = File(...)
+    request: Request, user_id: UserId, contact_id: str = Form(...), file: UploadFile = File(...)
 ) -> VerifySpeakerResponse:
     _require_speaker_model_ready(request)
 
     tmp_path = _receive_audio_upload(file)
     try:
-        result = sv.verify_speaker(contact_id, tmp_path)
+        result = sv.verify_speaker(contact_id, tmp_path, user_id=user_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     except sv.SpeakerNotEnrolledError as exc:
@@ -371,7 +373,7 @@ def check_message(request: Request, payload: CheckMessageRequest) -> CheckMessag
 
 
 @router.post("/report", response_model=ReportResponse)
-def create_report(payload: ReportCreateRequest) -> ReportResponse:
+def create_report(payload: ReportCreateRequest, user_id: UserId) -> ReportResponse:
     try:
         result = reporting.create_report(
             report_type=payload.type,
@@ -381,6 +383,7 @@ def create_report(payload: ReportCreateRequest) -> ReportResponse:
             user_notes=payload.user_notes,
             phone_number=payload.phone_number,
             status=payload.status,
+            user_id=user_id,
         )
     except reporting.InvalidReportError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
@@ -392,9 +395,9 @@ def create_report(payload: ReportCreateRequest) -> ReportResponse:
 
 
 @router.get("/reports", response_model=list[ReportResponse])
-def list_reports() -> list[ReportResponse]:
+def list_reports(user_id: UserId) -> list[ReportResponse]:
     try:
-        results = reporting.list_reports()
+        results = reporting.list_reports(user_id)
     except Exception:
         logger.exception("listing reports failed")
         raise HTTPException(status_code=500, detail=GENERIC_REPORT_ERROR_DETAIL) from None
@@ -407,9 +410,9 @@ def list_reports() -> list[ReportResponse]:
 # it wouldn't match a phone number anyway, but keeping this first is the
 # same defensive ordering FastAPI's own docs recommend for path vs literal.
 @router.get("/reports/number/{phone_number}", response_model=list[ReportResponse])
-def list_reports_for_number(phone_number: str) -> list[ReportResponse]:
+def list_reports_for_number(phone_number: str, user_id: UserId) -> list[ReportResponse]:
     try:
-        results = reporting.list_reports_by_phone_number(phone_number)
+        results = reporting.list_reports_by_phone_number(phone_number, user_id)
     except Exception:
         logger.exception("listing reports for phone_number=%r failed", phone_number)
         raise HTTPException(status_code=500, detail=GENERIC_REPORT_ERROR_DETAIL) from None
@@ -418,9 +421,9 @@ def list_reports_for_number(phone_number: str) -> list[ReportResponse]:
 
 
 @router.get("/reports/{report_id}", response_model=ReportResponse)
-def get_report(report_id: int) -> ReportResponse:
+def get_report(report_id: int, user_id: UserId) -> ReportResponse:
     try:
-        result = reporting.get_report(report_id)
+        result = reporting.get_report(report_id, user_id)
     except reporting.ReportNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from None
     except Exception:
@@ -431,9 +434,9 @@ def get_report(report_id: int) -> ReportResponse:
 
 
 @router.delete("/reports/{report_id}")
-def delete_report(report_id: int) -> JSONResponse:
+def delete_report(report_id: int, user_id: UserId) -> JSONResponse:
     try:
-        reporting.delete_report(report_id)
+        reporting.delete_report(report_id, user_id)
     except reporting.ReportNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from None
     except Exception:

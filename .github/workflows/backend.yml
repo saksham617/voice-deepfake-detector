@@ -32,9 +32,12 @@ jobs:
           done
           curl -fsS localhost:8000/health | tee health.json
           jq -e 'all(.[]; . == true or . == "ok")' health.json
-          curl -fsS -F file=@tests/fixtures/real_speech.wav localhost:8000/predict | tee result.json
+          code=$(curl -s -o /dev/null -w '%{http_code}' -F file=@tests/fixtures/real_speech.wav localhost:8000/predict)
+          test "$code" = 401  # login is on in the image
+          token=$(curl -fsS --json '{"email": "ci@example.com", "password": "only-for-this-check"}' localhost:8000/auth/signup | jq -r .token)
+          curl -fsS -H "Authorization: Bearer $token" -F file=@tests/fixtures/real_speech.wav localhost:8000/predict | tee result.json
           jq -e '.prediction == "bonafide" or .prediction == "spoof"' result.json
-          curl -fsS -F name=Test -F file=@tests/fixtures/real_speech.wav localhost:8000/enroll_speaker
+          curl -fsS -H "Authorization: Bearer $token" -F name=Test -F file=@tests/fixtures/real_speech.wav localhost:8000/enroll_speaker
 
       - name: Show the app's log
         if: always()

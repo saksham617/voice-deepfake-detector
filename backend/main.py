@@ -128,6 +128,8 @@ async def lifespan(app: FastAPI):
     instead of lazily loading (and possibly failing) on the first request.
     Each subsystem is independent: one failing to load doesn't block the
     others, and each is reported separately on /health."""
+    if not get_config().auth.enabled:
+        logger.warning("login is off: anyone who can reach this server can read and delete reports")
     try:
         # An untrained pipeline still runs but its output is noise, so it isn't "ready".
         app.state.model_ready = get_pipeline().trained
@@ -187,13 +189,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-from backend.api import legacy_router, rest_router, ws_router  # noqa: E402
+from backend.api import auth_router, legacy_router, public_router, rest_router, ws_router  # noqa: E402
 
+app.include_router(public_router)
+app.include_router(auth_router)
 app.include_router(legacy_router)
 app.include_router(rest_router, prefix="/live-call")
 app.include_router(ws_router, prefix="/live-call")
 
-if LIVE_CALL_DIR.exists():
+# The two-device demo has no sign-in page, so it is only served when login is off.
+if LIVE_CALL_DIR.exists() and not get_config().auth.enabled:
     app.mount("/live-call", StaticFiles(directory=str(LIVE_CALL_DIR), html=True), name="live-call")
 
 

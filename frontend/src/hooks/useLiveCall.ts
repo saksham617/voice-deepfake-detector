@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { API_BASE_URL } from "../config";
+import { getToken, signOutLocally } from "../services/auth";
 import workletUrl from "../../live-call/static/js/pcm-worklet.js?url";
 
 export type LiveCallStatus = "idle" | "connecting" | "live" | "ended";
@@ -21,6 +22,8 @@ export interface LiveScore {
 
 const STREAM_URL = `${API_BASE_URL.replace(/^http/, "ws")}/live-call/ws/stream`;
 const HISTORY_LENGTH = 60;
+/** Close code the server uses when the session has expired (backend/api/auth.py). */
+const WS_UNAUTHORIZED = 4401;
 
 export function useLiveCall() {
   const [status, setStatus] = useState<LiveCallStatus>("idle");
@@ -104,6 +107,8 @@ export function useLiveCall() {
       };
       socket.onopen = () => {
         if (!active) return socket.close();
+        const token = getToken();
+        if (token) socket.send(JSON.stringify({ type: "auth", token })); // must come first
         socket.send(JSON.stringify({ type: "config", input_sample_rate: sampleRate }));
         setStatus("live");
       };
@@ -117,8 +122,10 @@ export function useLiveCall() {
         setHistory((h) => [...h, score].slice(-HISTORY_LENGTH));
         if (msg.alert) setAlerted(true);
       };
-      socket.onclose = () =>
+      socket.onclose = (event) => {
+        if (event.code === WS_UNAUTHORIZED) signOutLocally();
         fail("Lost the connection to the analysis server. Check that it's running and try again.");
+      };
     } catch {
       fail("This browser couldn't start live audio analysis. Please try a recent browser.");
     }

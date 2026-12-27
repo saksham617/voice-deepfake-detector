@@ -38,7 +38,7 @@ RUN useradd --create-home --uid 1000 app && mkdir /data && chown app /data
 USER app
 
 # Without a speech-to-text key the app would show placeholder transcripts, so they are off here.
-ENV VG_DATA_DIR=/data VG_TRANSCRIPTION__ENGINE=off HF_HUB_OFFLINE=1 PORT=8000
+ENV VG_AUTH__ENABLED=true VG_DATA_DIR=/data VG_TRANSCRIPTION__ENGINE=off HF_HUB_OFFLINE=1 PORT=8000
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s \
     CMD python -c "import os, urllib.request as u; u.urlopen(f'http://127.0.0.1:{os.environ[\"PORT\"]}/health')"

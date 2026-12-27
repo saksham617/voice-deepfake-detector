@@ -15,9 +15,10 @@ import time
 import numpy as np
 import soundfile as sf
 import torch
-from fastapi import APIRouter, File, UploadFile
+from fastapi import APIRouter, Depends, File, UploadFile
 from fastapi.responses import JSONResponse
 
+from backend.api.auth import require_user
 from backend.core import get_config
 
 router = APIRouter()
@@ -54,7 +55,7 @@ def config() -> dict:
     }
 
 
-@router.post("/score")
+@router.post("/score", dependencies=[Depends(require_user)])
 async def score(file: UploadFile = File(...)) -> JSONResponse:
     from backend.main import get_pipeline  # lazy: pipeline is app-scoped
 

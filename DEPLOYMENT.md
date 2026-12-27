@@ -2,8 +2,9 @@
 
 Two pieces: a FastAPI backend in Docker, and a static frontend that calls it.
 
-> **Don't put this on a public address yet.** There is no login or rate limit. Anyone who can
-> reach the backend can read and delete reports, list and enroll contacts, and use up its CPU.
+> **Not ready for heavy public use.** The Docker image requires a login, and each account sees only
+> its own data. There is no usage limit yet, so one person can still use up the server's CPU. If
+> only a few people need access, close sign-up (see Accounts).
 
 ## Backend (Docker)
 
@@ -18,17 +19,37 @@ without fetching anything. The trained detector (`backend/models/layer_probe.pt`
 classifier are in git, so a plain clone has everything the build needs. You can skip the older
 model in Git LFS with `GIT_LFS_SKIP_SMUDGE=1 git clone ...`.
 
+### Accounts
+
+Login is on in the image. With `VG_AUTH__SIGNUP_OPEN=false`, only you can add accounts:
+
+```bash
+docker exec -it <container> python -m backend.accounts create someone@example.com
+docker exec -it <container> python -m backend.accounts set-password someone@example.com
+```
+
+`set-password` is also the only way to recover a forgotten password: the app doesn't send email.
+Email addresses aren't verified. Reports and contacts made while login was off don't show up in
+any account.
+
+The Android app and the two-device demo pages don't support login yet, so they only work with a
+backend that has it turned off.
+
+### Settings and resources
+
 **Size:** plan for 4 GB of RAM (it peaked at 2.3 GB on a Mac) and at least 2 CPU cores. Free
 512 MB tiers are too small. Run a single instance: live-call rooms are kept in memory.
 
-**Storage:** reports and enrolled voices are written to `/data`. Without a volume they are lost on
+**Storage:** accounts, reports and enrolled voices are written to `/data`. Without a volume they are lost on
 every redeploy. The folder must be writable by user ID 1000.
 
 | Variable | Default | |
 |---|---|---|
 | `CORS_ORIGINS` | `*` | Comma-separated sites allowed to call the API. Set it to your frontend's URL. It isn't access control. |
 | `PORT` | `8000` | Most hosts set this themselves. |
-| `VG_DATA_DIR` | `/data` | Where reports and enrolled voices are saved. |
+| `VG_AUTH__ENABLED` | `true` | Require a login. Only turn it off on a network you trust. |
+| `VG_AUTH__SIGNUP_OPEN` | `true` | Let anyone create an account. |
+| `VG_DATA_DIR` | `/data` | Where accounts, reports and enrolled voices are saved. |
 | `VG_TRANSCRIPTION__ENGINE` | `off` | `cloud` turns on live transcripts; also set `DEEPGRAM_API_KEY`. This sends call audio to Deepgram and writes part of each transcript to the logs. |
 
 Any setting in `config/config.yaml` can be overridden the same way, as `VG_<SECTION>__<KEY>`.
@@ -36,7 +57,7 @@ Any setting in `config/config.yaml` can be overridden the same way, as `VG_<SECT
 **Health check:** `GET /health` returns 200 once the voice model has loaded and 503 if it failed.
 It also reports the speaker, message, reports and live-call parts separately.
 
-**HTTPS:** browsers only allow microphone access on HTTPS sites (or localhost), and an HTTPS site
+**HTTPS:** required, since passwords are sent to the backend. Also, browsers only allow microphone access on HTTPS sites (or localhost), and an HTTPS site
 can only call an HTTPS backend. The host must also support WebSockets for live calls.
 
 ## Frontend (static build)

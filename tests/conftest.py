@@ -12,6 +12,9 @@ if str(ROOT) not in sys.path:
 # caller explicitly asks for a real one. The app/scripts still default to wav2vec2 (XLS-R).
 os.environ.setdefault("VG_FEATURE_EXTRACTOR__BACKEND", "dummy")
 
+# Off even inside the Docker image, which turns it on; tests/test_auth.py enables it itself.
+os.environ["VG_AUTH__ENABLED"] = "false"
+
 # Most WS-level tests exercise chunking/pacing/risk-engine plumbing with synthetic sine-wave
 # PCM, which Silero VAD (correctly) classifies as non-speech -- that's irrelevant to what
 # those tests check and would just make them hang waiting for score events that VAD is now

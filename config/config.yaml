@@ -83,6 +83,13 @@ webhook:
   url: ""                     # POST target on HIGH transition
   timeout_seconds: 5
 
+auth:
+  # Off for local use. Turn it on (VG_AUTH__ENABLED=true) for any server other people can reach;
+  # the Docker image does. Each account only sees its own reports and contacts.
+  enabled: false
+  signup_open: true           # false: only `python -m backend.accounts create <email>` adds accounts
+  session_days: 30
+
 server:
   host: 0.0.0.0
   port: 8000

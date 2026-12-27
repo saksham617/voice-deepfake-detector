@@ -83,7 +83,8 @@ def ensure_db_ready() -> None:
                 claimed_identity TEXT,
                 user_notes TEXT,
                 phone_number TEXT,
-                status TEXT NOT NULL DEFAULT 'open'
+                status TEXT NOT NULL DEFAULT 'open',
+                user_id INTEGER
             )
             """
         )
@@ -95,6 +96,10 @@ def ensure_db_ready() -> None:
             conn.execute("ALTER TABLE reports ADD COLUMN phone_number TEXT")
         if "status" not in existing:
             conn.execute("ALTER TABLE reports ADD COLUMN status TEXT NOT NULL DEFAULT 'open'")
+        # The owning account (backend/accounts.py). NULL: made while login was off. Every query
+        # below filters on it, so a caller that forgets user_id never sees an account's reports.
+        if "user_id" not in existing:
+            conn.execute("ALTER TABLE reports ADD COLUMN user_id INTEGER")
     _db_ready = True
 
 
@@ -123,6 +128,7 @@ def create_report(
     user_notes: str | None = None,
     phone_number: str | None = None,
     status: str = DEFAULT_STATUS,
+    user_id: int | None = None,
 ) -> dict:
     """Validate and insert a new report. Returns the stored report (including
     its assigned id and server-set timestamp) as a dict.
@@ -143,52 +149,59 @@ def create_report(
             """
             INSERT INTO reports
                 (timestamp, type, verdict, confidence_score, claimed_identity,
-                 user_notes, phone_number, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                 user_notes, phone_number, status, user_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (timestamp, report_type, verdict, confidence_score, claimed_identity,
-             user_notes, phone_number, status),
+             user_notes, phone_number, status, user_id),
         )
         report_id = cursor.lastrowid
 
-    return get_report(report_id)
+    return get_report(report_id, user_id)
 
 
-def list_reports() -> list[dict]:
-    """Return all reports, most recently created first."""
+def list_reports(user_id: int | None = None) -> list[dict]:
+    """Return all of one account's reports, most recently created first."""
     ensure_db_ready()
     with _connect() as conn:
-        rows = conn.execute("SELECT * FROM reports ORDER BY timestamp DESC, id DESC").fetchall()
+        rows = conn.execute(
+            "SELECT * FROM reports WHERE user_id IS ? ORDER BY timestamp DESC, id DESC", (user_id,)
+        ).fetchall()
     return [dict(row) for row in rows]
 
 
-def list_reports_by_phone_number(phone_number: str) -> list[dict]:
+def list_reports_by_phone_number(phone_number: str, user_id: int | None = None) -> list[dict]:
     """Return every report against one phone number, most recently created
     first -- the per-number timeline shown on the Reports > Number page."""
     ensure_db_ready()
     with _connect() as conn:
         rows = conn.execute(
-            "SELECT * FROM reports WHERE phone_number = ? ORDER BY timestamp DESC, id DESC",
-            (phone_number,),
+            "SELECT * FROM reports WHERE phone_number = ? AND user_id IS ? "
+            "ORDER BY timestamp DESC, id DESC",
+            (phone_number, user_id),
         ).fetchall()
     return [dict(row) for row in rows]
 
 
-def get_report(report_id: int) -> dict:
+def get_report(report_id: int, user_id: int | None = None) -> dict:
     """Return one report by id. Raises ReportNotFoundError if it doesn't exist."""
     ensure_db_ready()
     with _connect() as conn:
-        row = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
+        row = conn.execute(
+            "SELECT * FROM reports WHERE id = ? AND user_id IS ?", (report_id, user_id)
+        ).fetchone()
     if row is None:
         raise ReportNotFoundError(f"No report found with id {report_id}.")
     return dict(row)
 
 
-def delete_report(report_id: int) -> None:
+def delete_report(report_id: int, user_id: int | None = None) -> None:
     """Delete a report by id. Raises ReportNotFoundError if it doesn't exist."""
     ensure_db_ready()
     with _connect() as conn:
-        cursor = conn.execute("DELETE FROM reports WHERE id = ?", (report_id,))
+        cursor = conn.execute(
+            "DELETE FROM reports WHERE id = ? AND user_id IS ?", (report_id, user_id)
+        )
         deleted_count = cursor.rowcount
     if deleted_count == 0:
         raise ReportNotFoundError(f"No report found with id {report_id}.")

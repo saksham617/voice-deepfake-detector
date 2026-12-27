@@ -4,7 +4,9 @@
 
 Client (receiver browser tab) sends:
   * binary frames  -> raw PCM (int16 or float32 LE, mono, sample_rate from /config)
-  * text  {"type":"config", "input_sample_rate": 48000}      (optional, first message)
+  * text  {"type":"auth", "token": ...}                      (first message, if login is on
+    and there is no Authorization header; see backend/api/auth.py)
+  * text  {"type":"config", "input_sample_rate": 48000}      (optional, before any audio)
   * text  {"type":"end"}                                     (graceful close)
 
 Server sends, per analysis window it actually scores:
@@ -36,6 +38,7 @@ import uuid
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from backend.audio import AudioChunker
+from backend.api.auth import websocket_user
 from backend.core import get_config
 
 router = APIRouter()
@@ -73,6 +76,9 @@ _rooms: dict[str, list[WebSocket]] = {}
 @router.websocket("/ws/signal/{room}")
 async def signal(ws: WebSocket, room: str) -> None:
     await ws.accept()
+    if get_config().auth.enabled:  # used only by the demo pages, which are off with login on
+        await ws.close(code=1008)
+        return
     peers = _rooms.setdefault(room, [])
     if len(peers) >= 2:
         await ws.send_json({"type": "full"})
@@ -105,6 +111,9 @@ async def signal(ws: WebSocket, room: str) -> None:
 @router.websocket("/ws/stream")
 async def stream(ws: WebSocket) -> None:
     await ws.accept()
+    allowed, user_id = await websocket_user(ws)
+    if not allowed:
+        return
     cfg = get_config()
     session_id = uuid.uuid4().hex[:12]
 
@@ -118,7 +127,7 @@ async def stream(ws: WebSocket) -> None:
     risk = RiskEngine.from_config(cfg.risk)
     webhook = get_webhook()
     # Accumulates this session's per-window risk so we can auto-log one report when it ends.
-    acc = SessionRiskAccumulator()
+    acc = SessionRiskAccumulator(user_id=user_id)
     session_start = time.monotonic()
 
     chunker = AudioChunker(
