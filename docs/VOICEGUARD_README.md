@@ -1,14 +1,14 @@
 # VoiceGuard
 
 Real-time AI voice-cloning / deepfake detection for live calls. Incoming call audio is
-streamed to a backend that runs **wav2vec2 → AASIST** inference on 4 s chunks and returns a
+streamed to a backend that runs **XLS-R layer-probe** inference on 4 s chunks and returns a
 rolling **spoof-risk score**, raising a **HIGH alert** (and firing a webhook) when synthetic
 speech is sustained.
 
-- **Detection:** an SSL wav2vec2 frontend (XLS-R / IndicWav2Vec / wav2vec2-base) → vendored
-  **AASIST** spectro-temporal graph-attention backend → OC-Softmax → `fake_prob = P(spoof)`.
-  The shipped checkpoint (`backend/models/aasist_indicw2v.pt`) is XLS-R-300m fine-tuned on
-  4 s crops — `DetectionPipeline` auto-loads whichever frontend the checkpoint bundles.
+- **Detection:** linear classifiers on layers 8-18 of a frozen XLS-R-300m speech encoder,
+  averaged (`backend/models/layer_probe.pt`), for both live calls and uploads. See
+  [RESULTS.md](./RESULTS.md) for accuracy and limits. The earlier fine-tuned XLS-R + **AASIST**
+  model still loads if `classifier.checkpoint` points at `backend/models/aasist_indicw2v.pt`.
 - **Real-time:** at `chunk_seconds: 4.0` / `hop_seconds: 1.0` (matching the checkpoint's
   training crops), inference runs ~300-500 ms per chunk on CPU — well inside the 1 s hop. The
   WS handler drops stale windows and runs inference off the receive loop so latency stays
@@ -30,15 +30,15 @@ pip install -r requirements.txt
 ## Run the demo
 
 ```bash
-uvicorn backend.main:app                    # loads backend/models/aasist_indicw2v.pt if present (else wav2vec2-base, untrained)
+uvicorn backend.main:app                    # loads the model set in config/config.yaml
 #   VG_FEATURE_EXTRACTOR__BACKEND=dummy uvicorn ...   for a light, model-free run
 ```
 
-Open **http://localhost:8000/** → *Caller* and *Receiver* pages. Enter the same room code on
+Open **http://localhost:8000/live-call/** → *Caller* and *Receiver* pages. Enter the same room code on
 each, click connect. Speak (or play a clip) into the caller's mic; the receiver's gauge
 tracks the rolling spoof risk and banners a HIGH alert when it's sustained.
 
-- `GET /health` · `GET /config` · `POST /score` (multipart `file`) · `WS /ws/stream` · `WS /ws/signal/<room>`
+- Under `/live-call`: `GET /health` · `GET /config` · `POST /score` (multipart `file`) · `WS /ws/stream` · `WS /ws/signal/<room>`
 
 Score a single clip end to end (with a webhook catcher):
 
@@ -53,9 +53,9 @@ is enough to see *a* score but not to reliably latch a sustained HIGH.
 
 ### Browser demo walkthrough
 
-1. `uvicorn backend.main:app` — open **http://localhost:8000/** in two tabs (or two devices on
-   the same network): [`/caller.html`](http://localhost:8000/caller.html) and
-   [`/receiver.html`](http://localhost:8000/receiver.html).
+1. `uvicorn backend.main:app` — open **http://localhost:8000/live-call/** in two tabs (or two devices on
+   the same network): [`/live-call/caller.html`](http://localhost:8000/live-call/caller.html) and
+   [`/live-call/receiver.html`](http://localhost:8000/live-call/receiver.html).
 2. Enter the same room code on both (default `demo`), click **Start mic & connect** on the
    caller and **Join & analyse** on the receiver. They auto-connect over WebRTC via
    `/ws/signal/<room>` (first joiner offers, second answers) — no manual SDP copy-paste needed.
@@ -74,7 +74,8 @@ synthetic AI-voice clip via `--use-file-for-fake-audio-capture`): connect → PC
 
 ## Train the detector
 
-The live pipeline auto-loads `backend/models/aasist_indicw2v.pt`. To produce one, run
+The app's current model is trained with `python -m training.layer_probe` (see its docstring).
+To train the earlier AASIST model (`backend/models/aasist_indicw2v.pt`), run
 `notebooks/train_kaggle.ipynb` on a GPU (Kaggle P100/T4) — it pulls data from HF, generates
 content-matched fakes, fine-tunes wav2vec2 + AASIST with RawBoost + OC-Softmax, and evaluates
 per dataset/language. Download the checkpoint into `backend/models/`. See

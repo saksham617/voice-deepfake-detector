@@ -1,3 +1,56 @@
+# Layer-probe detector (2026-12-26): current best
+
+Linear classifiers on layers 8-18 of frozen XLS-R-300m, averaged
+(`backend/inference/layer_probe.py`, trained by `training/layer_probe.py`). Every earlier
+checkpoint used only the last layer. The app uses it for both live calls and file uploads.
+
+## 93 real-world clips (61 fake, 32 real)
+
+Simulated live call: 4 s windows every 1 s, first 20 s of each clip, through the app's risk engine.
+
+| model | fakes reaching HIGH | real voices reaching HIGH |
+|---|---|---|
+| epoch 10 (`aasist_indicw2v.pt`, the previous app default) | 11 / 61 | 1 / 32 |
+| epoch 6 | 4 / 61 | 0 / 32 |
+| **layer probe** | **50 / 61** | **0 / 32** |
+
+A near-identical model from the same data (different held-out tools) scored whole clips, averaging
+three windows, with the cutoff fixed beforehand on held-out training sources: 58 / 61 fakes
+flagged, 0 / 32 real. EER 2.4%, against 21.6% for epoch 6. No ElevenLabs audio was used in
+training; it made the 30 `ai_source` clips. The tool behind the 31 `ai_replayed` clips isn't recorded.
+
+Uploaded whole to the app's `/predict` on the same clips (3-10 windows spread over each file,
+windows without speech skipped): **59 / 61 fakes flagged, 0 / 32 real voices flagged**, about 1 s
+per upload on a laptop CPU.
+
+## ML-ITW (independent; never trained on)
+
+3,653 clips sampled from `nccm2p2/ML-ITW`: 180 public figures, 14 languages, 7 social platforms.
+
+| model | EER | Hindi EER |
+|---|---|---|
+| epoch 6 | 47.3% | 54.4% |
+| layer probe, before adding 64 speech tools | 39.3% | 39.9% |
+| **layer probe** | **36.6%** (95% CI 34-39) | **34.8%** |
+
+The ML-ITW paper (arXiv 2603.05852) reports 40-50% for published detectors on the full set, and
+27.7% for its best training corpus. Our number is on a sample, so it is only roughly comparable.
+
+## What to keep in mind
+
+- **Not a general detector.** On ML-ITW, at the shipped cutoff, about 21% of real clips are
+  flagged and only 44% of fakes caught. Edited social-media audio is not supported.
+- The 93 clips come from a handful of speakers and were looked at repeatedly while developing
+  this model, so those figures are optimistic. New speakers and phones are needed to confirm them.
+- What helped: more varied real speech (especially call-centre audio), then many different
+  speech tools. XTTS clones alone made results worse.
+- **Research use only.** MLAAD-tiny is CC BY-NC, and the Indian-language clips have unclear
+  rights. Both must be replaced before any commercial use.
+- Epochs 4 and 6 need XLS-R's final LayerNorm on the last layer; epochs 10 and 23 need it
+  absent. Mixing them up makes every clip score the same (`uses_final_norm`).
+
+---
+
 # VoiceGuard — evaluation results
 
 **Checkpoint:** `backend/models/aasist_indicw2v.pt` — XLS-R-300m frontend (fine-tuned) + AASIST

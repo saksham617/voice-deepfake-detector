@@ -12,6 +12,8 @@ needed beyond what's already installed (torch/torchaudio).
 
 from __future__ import annotations
 
+import threading
+
 import torch
 
 VAD_FRAME_SAMPLES = 512  # Silero's fixed frame size at 16 kHz
@@ -38,13 +40,17 @@ class SileroVAD:
 
         self.model = load_silero_vad(onnx=False)
         self.model.eval()
+        self._lock = threading.Lock()  # the model is stateful and shared by calls and uploads
         self.frame_threshold = frame_threshold
         self.min_speech_ratio = min_speech_ratio
         self.sample_rate = sample_rate
 
-    @torch.no_grad()
     def speech_ratio(self, wav: torch.Tensor) -> float:
         """Fraction of 512-sample frames in ``wav`` classified as speech."""
+        with self._lock, torch.no_grad():
+            return self._speech_ratio(wav)
+
+    def _speech_ratio(self, wav: torch.Tensor) -> float:
         wav = torch.as_tensor(wav, dtype=torch.float32).reshape(-1)
         n = wav.shape[0]
         if n < VAD_FRAME_SAMPLES:

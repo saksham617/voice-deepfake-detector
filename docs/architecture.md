@@ -6,11 +6,11 @@
 caller mic ──WebRTC──▶ receiver tab ──WS binary PCM──▶ FastAPI /ws/stream
                             ▲                               │
                             │                               ▼
-                    dashboard events ◀──WS JSON────  AudioChunker (1s / 0.5s hop)
+                    dashboard events ◀──WS JSON────  AudioChunker (4s / 1s hop)
                                                             │
                                                             ▼
                                               DetectionPipeline.infer_chunk
-                                          IndicWav2Vec ─▶ AASIST ─▶ fake_prob
+                                          XLS-R layers 8-18 ─▶ linear probes ─▶ fake_prob
                                                             │
                                                             ▼
                                                 RiskEngine.update(fake_prob)
@@ -25,8 +25,9 @@ caller mic ──WebRTC──▶ receiver tab ──WS binary PCM──▶ FastA
 |---|---|---|
 | `backend/audio/chunker.py` | PCM decode, resample→16k, fixed windows + overlap | 2 |
 | `backend/inference/feature_extractor.py` | `DummyFeatureExtractor` / `IndicWav2VecExtractor` → `(T,1024)` | 1 / 3 |
-| `backend/inference/aasist.py` | vendored `SSL_BACKEND_aasist` (graph attention backend) | 1 |
+| `backend/inference/aasist.py` | earlier model: vendored `SSL_BACKEND_aasist` (graph attention backend) | 1 |
 | `backend/inference/classifier.py` | AASIST + linear head → `[bonafide, spoof]` logits → `fake_prob` | 1 |
+| `backend/inference/layer_probe.py` | the current model: per-layer XLS-R statistics + linear classifiers | – |
 | `backend/inference/pipeline.py` | glue: waveform → `ChunkResult` | 3 |
 | `backend/scoring/risk_engine.py` | rolling weighted avg, thresholds, HIGH latch, alert flag | 4 |
 | `backend/alerts/webhook.py` | POST payload on HIGH transition, cooldown | 4 |

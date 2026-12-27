@@ -12,6 +12,7 @@ tests/test_speaker_verification_accuracy.py for the empirical basis of
 DEFAULT_MATCH_THRESHOLD.
 """
 
+import os
 import re
 import sys
 from datetime import datetime, timezone
@@ -31,7 +32,9 @@ MODEL_SAVEDIR = _PROJECT_ROOT / "pretrained_models" / "spkrec-ecapa-voxceleb"
 # Where enrolled speaker embeddings are persisted, one .pt file per contact.
 # *.pt is already gitignored project-wide (see .gitignore), so enrollments
 # -- runtime user data, not project assets -- are never committed.
-ENROLLMENT_DIR = _PROJECT_ROOT / "data" / "processed" / "speaker_embeddings"
+ENROLLMENT_DIR = (
+    Path(os.environ.get("VG_DATA_DIR") or _PROJECT_ROOT / "data" / "processed") / "speaker_embeddings"
+)
 
 # ECAPA-TDNN's expected input rate; speechbrain's own load_audio()
 # resamples/downmixes to this automatically (see _load_waveform), matching
@@ -101,8 +104,13 @@ def _sanitize_name(name: str) -> str:
     return slug.lower()
 
 
-def _embedding_path(name: str) -> Path:
-    return ENROLLMENT_DIR / f"{_sanitize_name(name)}.pt"
+def _enrollment_dir(user_id: int | None) -> Path:
+    """One folder per account (backend/accounts.py); the top level when login is off."""
+    return ENROLLMENT_DIR if user_id is None else ENROLLMENT_DIR / f"user_{int(user_id)}"
+
+
+def _embedding_path(name: str, user_id: int | None = None) -> Path:
+    return _enrollment_dir(user_id) / f"{_sanitize_name(name)}.pt"
 
 
 def contact_id_for_name(name: str) -> str:
@@ -139,7 +147,7 @@ def compute_embedding(audio_path: str) -> tuple[torch.Tensor, float]:
     return embedding.reshape(-1), duration_sec
 
 
-def enroll_speaker(name: str, audio_path: str) -> dict:
+def enroll_speaker(name: str, audio_path: str, user_id: int | None = None) -> dict:
     """Compute a speaker embedding from audio_path and store it under `name`,
     overwriting any prior enrollment for that name.
 
@@ -150,7 +158,7 @@ def enroll_speaker(name: str, audio_path: str) -> dict:
     embedding, duration_sec = compute_embedding(audio_path)
     enrolled_at = datetime.now(timezone.utc).isoformat()
 
-    ENROLLMENT_DIR.mkdir(parents=True, exist_ok=True)
+    _enrollment_dir(user_id).mkdir(parents=True, exist_ok=True)
     torch.save(
         {
             "name": name,
@@ -158,7 +166,7 @@ def enroll_speaker(name: str, audio_path: str) -> dict:
             "duration_sec": duration_sec,
             "enrolled_at": enrolled_at,
         },
-        _embedding_path(name),
+        _embedding_path(name, user_id),
     )
 
     return {
@@ -171,7 +179,10 @@ def enroll_speaker(name: str, audio_path: str) -> dict:
 
 
 def verify_speaker(
-    name: str, audio_path: str, threshold: float = DEFAULT_MATCH_THRESHOLD
+    name: str,
+    audio_path: str,
+    threshold: float = DEFAULT_MATCH_THRESHOLD,
+    user_id: int | None = None,
 ) -> dict:
     """Compare a new clip against the named contact's stored embedding.
 
@@ -180,7 +191,7 @@ def verify_speaker(
     is_match (similarity > threshold), threshold, short_clip (True if
     either the enrolled or the new clip is under MIN_RELIABLE_DURATION_SEC).
     """
-    enrollment_path = _embedding_path(name)
+    enrollment_path = _embedding_path(name, user_id)
     if not enrollment_path.exists():
         raise SpeakerNotEnrolledError(f"No enrolled speaker found for name '{name}'.")
 
@@ -208,8 +219,8 @@ def verify_speaker(
     }
 
 
-def list_enrolled_speakers() -> list[dict]:
-    """List every enrolled contact: contact_id, name, enrolled_at.
+def list_enrolled_speakers(user_id: int | None = None) -> list[dict]:
+    """List one account's enrolled contacts: contact_id, name, enrolled_at.
 
     Reads back the per-contact .pt files written by enroll_speaker rather
     than keeping a separate index, so there's exactly one source of truth
@@ -217,11 +228,12 @@ def list_enrolled_speakers() -> list[dict]:
     themselves. enrolled_at falls back to the file's mtime for enrollments
     written before that field existed.
     """
-    if not ENROLLMENT_DIR.exists():
+    folder = _enrollment_dir(user_id)
+    if not folder.exists():
         return []
 
     contacts = []
-    for path in sorted(ENROLLMENT_DIR.glob("*.pt")):
+    for path in sorted(folder.glob("*.pt")):
         try:
             stored = torch.load(path, map_location="cpu")
         except Exception:

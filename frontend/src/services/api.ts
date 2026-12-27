@@ -38,6 +38,7 @@ import {
   type EnrollSpeakerResponse,
   type VerifySpeakerResponse,
 } from "../types/speaker";
+import { apiFetch } from "./auth";
 
 /** Categorised error so the UI can show friendly, non-technical messages. */
 export type ApiErrorKind =
@@ -136,7 +137,7 @@ async function realPredict(
 
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${PREDICT_PATH}`, {
+    response = await apiFetch(`${API_BASE_URL}${PREDICT_PATH}`, {
       method: "POST",
       body: formData,
       signal,
@@ -147,6 +148,13 @@ async function realPredict(
     throw new ApiError(
       "network",
       "Could not reach the analysis server. Please check your connection and try again.",
+    );
+  }
+
+  if (response.status === 422) {
+    throw new ApiError(
+      "server",
+      "No speech was found in this recording. Try one where someone is talking.",
     );
   }
 
@@ -183,7 +191,7 @@ async function realCheckMessage(
 ): Promise<MessageCheckResponse> {
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${MESSAGE_CHECK_PATH}`, {
+    response = await apiFetch(`${API_BASE_URL}${MESSAGE_CHECK_PATH}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
@@ -235,7 +243,7 @@ async function realEnrollSpeaker(
 
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${ENROLL_SPEAKER_PATH}`, {
+    response = await apiFetch(`${API_BASE_URL}${ENROLL_SPEAKER_PATH}`, {
       method: "POST",
       body: formData,
       signal,
@@ -286,7 +294,7 @@ async function realVerifySpeaker(
 
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${VERIFY_SPEAKER_PATH}`, {
+    response = await apiFetch(`${API_BASE_URL}${VERIFY_SPEAKER_PATH}`, {
       method: "POST",
       body: formData,
       signal,
@@ -343,7 +351,7 @@ export async function deleteReport(id: number, signal?: AbortSignal): Promise<vo
 async function realFetchReports(signal?: AbortSignal): Promise<BackendReport[]> {
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${REPORTS_PATH}`, { signal });
+    response = await apiFetch(`${API_BASE_URL}${REPORTS_PATH}`, { signal });
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") throw err;
     throw new ApiError("network", "Could not reach the server to load reports.");
@@ -366,7 +374,7 @@ async function realFetchReports(signal?: AbortSignal): Promise<BackendReport[]> 
 async function realDeleteReport(id: number, signal?: AbortSignal): Promise<void> {
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${REPORTS_PATH}/${id}`, { method: "DELETE", signal });
+    response = await apiFetch(`${API_BASE_URL}${REPORTS_PATH}/${id}`, { method: "DELETE", signal });
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") throw err;
     throw new ApiError("network", "Could not reach the server to delete the report.");
@@ -392,7 +400,7 @@ async function realFetchReportsByPhoneNumber(
 ): Promise<BackendReport[]> {
   let response: Response;
   try {
-    response = await fetch(
+    response = await apiFetch(
       `${API_BASE_URL}${REPORTS_PATH}/number/${encodeURIComponent(phoneNumber)}`,
       { signal },
     );
@@ -429,7 +437,7 @@ export async function fetchContacts(signal?: AbortSignal): Promise<BackendContac
 async function realFetchContacts(signal?: AbortSignal): Promise<BackendContact[]> {
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${CONTACTS_PATH}`, { signal });
+    response = await apiFetch(`${API_BASE_URL}${CONTACTS_PATH}`, { signal });
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") throw err;
     throw new ApiError("network", "Could not reach the server to load contacts.");

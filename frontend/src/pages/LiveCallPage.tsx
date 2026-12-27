@@ -1,70 +1,35 @@
-import { useEffect, useState } from "react";
 import { CircularGauge } from "../components/CircularGauge";
-import { PhoneIcon } from "../components/icons";
-import { riskTier, TIER_STYLES } from "../components/VerdictCard";
+import { AlertIcon, PhoneIcon } from "../components/icons";
+import { TIER_STYLES, type RiskTier } from "../components/VerdictCard";
+import { useLiveCall, type RiskLevel } from "../hooks/useLiveCall";
 
-const HISTORY_LENGTH = 24;
-const RISK_TICK_MS = 1200;
-const STATUS_TICK_MS = 1400;
+/** The backend decides the level (config.yaml `risk`); the page only colours it. */
+const LEVEL_TIER: Record<RiskLevel, RiskTier> = {
+  NONE: "safe",
+  LOW: "safe",
+  MEDIUM: "medium",
+  HIGH: "high",
+};
 
-const RISK_LABEL = {
-  safe: "Low risk",
-  medium: "Elevated risk",
-  high: "High risk",
-} as const;
+const LEVEL_LABEL: Record<RiskLevel, string> = {
+  NONE: "No sign of AI",
+  LOW: "Low risk",
+  MEDIUM: "Elevated risk",
+  HIGH: "High risk",
+};
 
 export function LiveCallPage() {
-  const [running, setRunning] = useState(false);
-  const [status, setStatus] = useState<"listening" | "analyzing">("listening");
-  const [risk, setRisk] = useState(12);
-  const [history, setHistory] = useState<number[]>([]);
+  const { status, error, history, hearingSpeech, alerted, start, stop } = useLiveCall();
+  const running = status === "live" || status === "connecting";
+  const latest = history.length > 0 ? history[history.length - 1] : null;
+  const styles = TIER_STYLES[latest ? LEVEL_TIER[latest.level] : "safe"];
 
-  // Alternate the status badge while a call is "in progress" — purely cosmetic,
-  // there's no real streaming pipeline behind this yet.
-  useEffect(() => {
-    if (!running) return;
-    const id = window.setInterval(() => {
-      setStatus((prev) => (prev === "listening" ? "analyzing" : "listening"));
-    }, STATUS_TICK_MS);
-    return () => window.clearInterval(id);
-  }, [running]);
-
-  // Drift the risk score randomly to simulate a live scoring feed.
-  useEffect(() => {
-    if (!running) return;
-    const id = window.setInterval(() => {
-      setRisk((prev) => {
-        const drift = (Math.random() - 0.45) * 22;
-        return Math.max(2, Math.min(97, Math.round(prev + drift)));
-      });
-    }, RISK_TICK_MS);
-    return () => window.clearInterval(id);
-  }, [running]);
-
-  // Append every risk change to the rolling timeline while a call is active.
-  useEffect(() => {
-    if (!running) return;
-    setHistory((h) => [...h, risk].slice(-HISTORY_LENGTH));
-  }, [risk, running]);
-
-  const handleStart = () => {
-    setRisk(12);
-    setHistory([12]);
-    setStatus("listening");
-    setRunning(true);
-  };
-
-  const handleStop = () => setRunning(false);
-
-  const tier = riskTier(risk);
-  const styles = TIER_STYLES[tier];
-  const statusLabel = !running
-    ? history.length > 0
-      ? "Call ended"
-      : "Ready"
-    : status === "listening"
-      ? "Listening"
-      : "Analyzing";
+  const statusLabel = {
+    idle: "Ready",
+    connecting: "Connecting",
+    live: hearingSpeech ? "Analyzing" : "Listening for speech",
+    ended: "Call ended",
+  }[status];
 
   return (
     <div className="min-h-full bg-canvas px-4 py-8 sm:px-8">
@@ -77,8 +42,8 @@ export function LiveCallPage() {
             </span>
           </h2>
           <p className="mt-1 text-sm text-ink-dim">
-            Real-time risk scoring for an in-progress call. Simulated for now —
-            live audio streaming isn't wired up yet.
+            Put your phone call on speaker near this device's microphone to check
+            the voice as you talk.
           </p>
         </header>
 
@@ -101,42 +66,66 @@ export function LiveCallPage() {
               </span>
               <p className="text-xs text-ink-dim">
                 {running
-                  ? "Monitoring live audio for synthetic-voice risk signals."
-                  : "Start a simulated call to see live risk scoring."}
+                  ? "The first result takes about 5 seconds of speech."
+                  : "Your microphone is only used while a call is being monitored."}
               </p>
             </div>
 
             {running ? (
               <button
                 type="button"
-                onClick={handleStop}
+                onClick={stop}
                 className="mt-4 w-full rounded-xl bg-high px-4 py-3 text-sm font-semibold text-canvas transition-opacity hover:opacity-90"
               >
-                End call
+                Stop monitoring
               </button>
             ) : (
               <button
                 type="button"
-                onClick={handleStart}
+                onClick={() => void start()}
                 className="mt-4 w-full rounded-xl bg-safe px-4 py-3 text-sm font-semibold text-canvas transition-opacity hover:opacity-90"
               >
-                Start simulated call
+                Start monitoring
               </button>
+            )}
+
+            {error && (
+              <p role="alert" className="mt-3 text-sm text-high">
+                {error}
+              </p>
             )}
           </section>
 
           {/* Right column: risk gauge + timeline */}
           <section className="space-y-4">
+            {alerted && (
+              <div
+                role="alert"
+                className="flex items-start gap-3 rounded-2xl border border-line bg-high-dim p-4 text-high"
+              >
+                <AlertIcon className="mt-0.5 h-5 w-5 shrink-0" />
+                <div>
+                  <p className="text-sm font-semibold">This voice is likely AI-generated</p>
+                  <p className="mt-1 text-sm text-ink-dim">
+                    Don't share codes, passwords or money. Hang up and call the person back on a
+                    number you already know.
+                  </p>
+                </div>
+              </div>
+            )}
+
             <div className="flex items-center gap-6 rounded-2xl border border-line bg-panel p-6">
-              <CircularGauge value={risk} strokeColorClass={styles.stroke} />
+              <CircularGauge value={latest?.risk ?? 0} strokeColorClass={styles.stroke} />
               <div className="min-w-0">
                 <p className="text-[11px] font-medium uppercase tracking-wider text-ink-faint">
                   Current risk
                 </p>
-                <p className={`mt-1 text-xl font-semibold ${styles.text}`}>{RISK_LABEL[tier]}</p>
+                <p className={`mt-1 text-xl font-semibold ${styles.text}`}>
+                  {latest ? LEVEL_LABEL[latest.level] : "Waiting for speech"}
+                </p>
                 <p className="mt-1 text-sm text-ink-dim">
                   Synthetic-voice score:{" "}
-                  <span className="font-plexMono text-ink">{risk}</span>/100
+                  <span className="font-plexMono text-ink">{latest?.risk ?? "–"}</span>/100
                 </p>
               </div>
             </div>
@@ -144,7 +133,7 @@ export function LiveCallPage() {
             <div className="rounded-2xl border border-line bg-panel p-5">
               <div className="mb-4 flex items-center justify-between">
                 <h3 className="text-sm font-semibold text-ink">Risk timeline</h3>
-                <span className="text-[11px] text-ink-faint">updates every ~1.2s</span>
+                <span className="text-[11px] text-ink-faint">one bar per second of speech</span>
               </div>
               <div className="flex h-32 items-end gap-1">
                 {history.length === 0 ? (
@@ -152,16 +141,16 @@ export function LiveCallPage() {
                     No call data yet.
                   </div>
                 ) : (
-                  history.map((v, i) => {
-                    const barTier = riskTier(v);
+                  history.map(({ risk, level }, i) => {
+                    const barTier = LEVEL_TIER[level];
                     const barColor =
                       barTier === "safe" ? "bg-safe" : barTier === "medium" ? "bg-medium" : "bg-high";
                     return (
                       <div
                         key={i}
                         className={`min-w-[4px] flex-1 rounded-t-sm ${barColor}`}
-                        style={{ height: `${Math.max(4, v)}%` }}
-                        title={`${v}/100`}
+                        style={{ height: `${Math.max(4, risk)}%` }}
+                        title={`${risk}/100`}
                       />
                     );
                   })

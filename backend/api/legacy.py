@@ -1,5 +1,5 @@
-"""Primary detection API: CNN spoof detection + ECAPA-TDNN speaker
-verification + reporting.
+"""Primary detection API: spoof detection + ECAPA-TDNN speaker verification
++ reporting.
 
 Exposes (all unprefixed, at the app root -- this is the contract the
 deployed React frontend depends on, per frontend/src/types/prediction.ts):
@@ -16,13 +16,10 @@ deployed React frontend depends on, per frontend/src/types/prediction.ts):
     DELETE /reports/{id}      delete one report
     GET    /health            liveness + per-subsystem readiness
 
-Reuses the exact trained-model inference pipeline used everywhere else in
-this project (src.models.inference.predict_audio) rather than reimplementing
-audio loading, spectrogram preprocessing, or model loading here. Does not
-modify the trained model or the raw dataset.
+/predict scores uploads with the same model instance as live calls
+(backend/inference/pipeline.py), so both always agree on what is fake.
 
-The live-call streaming subsystem (AASIST over WebRTC) is a separate API
-under /live-call -- see backend/api/rest.py and backend/api/websocket.py.
+The live-call streaming subsystem is a separate API under /live-call -- see backend/api/rest.py and backend/api/websocket.py.
 """
 
 import logging
@@ -31,18 +28,22 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+import numpy as np
+import soundfile as sf
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from backend.api.auth import UserId, require_user
+from backend.audio import resample_to_16k
 from src.models import message_detection as md
 from src.models import reporting
 from src.models import speaker_verification as sv
-from src.models.inference import predict_audio
 
 logger = logging.getLogger("backend")
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_user)])  # every route here needs a login
+public_router = APIRouter()  # except these
 
 # What the audio loader (librosa/soundfile) can decode natively, no
 # transcoding needed -- WAV always, FLAC and MP3 via libsndfile 1.1+.
@@ -68,6 +69,7 @@ GENERIC_PREDICTION_ERROR_DETAIL = "Internal error while processing the audio fil
 GENERIC_SPEAKER_ERROR_DETAIL = "Internal error while processing the speaker verification request."
 GENERIC_MESSAGE_ERROR_DETAIL = "Internal error while processing the message."
 GENERIC_REPORT_ERROR_DETAIL = "Internal error while processing the report."
+NO_SPEECH_ERROR_DETAIL = "No speech was found in this recording, so there is no voice to check."
 CORRUPT_AUDIO_ERROR_DETAIL = (
     "Could not read the uploaded audio file. It may be corrupted or in an unsupported format."
 )
@@ -136,7 +138,7 @@ class ReportResponse(BaseModel):
     status: str = "open"
 
 
-@router.get("/health")
+@public_router.get("/health")
 def health(request: Request) -> JSONResponse:
     """Reports whether the models actually loaded at startup, not just that
     the process is running -- so a load balancer/host treats a failed model
@@ -256,15 +258,29 @@ def _receive_audio_upload(file: UploadFile) -> str:
         Path(tmp_path).unlink(missing_ok=True)
 
 
+def _load_mono_16k(path: str) -> np.ndarray:
+    """No trimming or loudness changes: the model was trained on audio loaded this way."""
+    wav, sample_rate = sf.read(path, dtype="float32", always_2d=True)
+    wav = wav.mean(axis=1)
+    return wav if sample_rate == 16000 else np.asarray(resample_to_16k(wav, sample_rate))
+
+
 # Note: a plain `def` route (not `async def`) so FastAPI/Starlette runs it in
 # its worker thread pool automatically, instead of blocking the single event
-# loop on the CPU-bound CNN inference inside predict_audio().
+# loop on CPU-bound inference.
 @router.post("/predict", response_model=PredictionResponse)
-def predict(file: UploadFile = File(...)) -> PredictionResponse:
-    tmp_path = _receive_audio_upload(file)
+def predict(request: Request, file: UploadFile = File(...)) -> PredictionResponse:
+    from backend.inference import NoSpeechError
+    from backend.main import get_pipeline, get_vad  # lazy: main imports this module
 
+    if not getattr(request.app.state, "model_ready", False):
+        raise HTTPException(status_code=503, detail="Voice detection model is not ready.")
+
+    tmp_path = _receive_audio_upload(file)
     try:
-        result = predict_audio(tmp_path)
+        spoof = get_pipeline().infer_clip(_load_mono_16k(tmp_path), vad=get_vad())
+    except NoSpeechError:
+        raise HTTPException(status_code=422, detail=NO_SPEECH_ERROR_DETAIL) from None
     except Exception:
         logger.exception("prediction failed for uploaded file %r", file.filename)
         raise HTTPException(
@@ -275,28 +291,28 @@ def predict(file: UploadFile = File(...)) -> PredictionResponse:
         Path(tmp_path).unlink(missing_ok=True)
 
     return PredictionResponse(
-        prediction=result["predicted_label"],
-        confidence=max(result["bonafide_probability"], result["spoof_probability"]),
-        bonafide_probability=result["bonafide_probability"],
-        spoof_probability=result["spoof_probability"],
+        prediction="spoof" if spoof > 0.5 else "bonafide",
+        confidence=max(spoof, 1.0 - spoof),
+        bonafide_probability=1.0 - spoof,
+        spoof_probability=spoof,
     )
 
 
 @router.get("/contacts", response_model=list[ContactResponse])
-def list_contacts(request: Request) -> list[ContactResponse]:
+def list_contacts(request: Request, user_id: UserId) -> list[ContactResponse]:
     _require_speaker_model_ready(request)
-    return [ContactResponse(**c) for c in sv.list_enrolled_speakers()]
+    return [ContactResponse(**c) for c in sv.list_enrolled_speakers(user_id)]
 
 
 @router.post("/enroll_speaker", response_model=EnrollSpeakerResponse)
 def enroll_speaker(
-    request: Request, name: str = Form(...), file: UploadFile = File(...)
+    request: Request, user_id: UserId, name: str = Form(...), file: UploadFile = File(...)
 ) -> EnrollSpeakerResponse:
     _require_speaker_model_ready(request)
 
     tmp_path = _receive_audio_upload(file)
     try:
-        result = sv.enroll_speaker(name, tmp_path)
+        result = sv.enroll_speaker(name, tmp_path, user_id=user_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     except sv.AudioDecodeError:
@@ -317,13 +333,13 @@ def enroll_speaker(
 # sv.verify_speaker as the lookup key works unchanged.
 @router.post("/verify_speaker", response_model=VerifySpeakerResponse)
 def verify_speaker(
-    request: Request, contact_id: str = Form(...), file: UploadFile = File(...)
+    request: Request, user_id: UserId, contact_id: str = Form(...), file: UploadFile = File(...)
 ) -> VerifySpeakerResponse:
     _require_speaker_model_ready(request)
 
     tmp_path = _receive_audio_upload(file)
     try:
-        result = sv.verify_speaker(contact_id, tmp_path)
+        result = sv.verify_speaker(contact_id, tmp_path, user_id=user_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     except sv.SpeakerNotEnrolledError as exc:
@@ -357,7 +373,7 @@ def check_message(request: Request, payload: CheckMessageRequest) -> CheckMessag
 
 
 @router.post("/report", response_model=ReportResponse)
-def create_report(payload: ReportCreateRequest) -> ReportResponse:
+def create_report(payload: ReportCreateRequest, user_id: UserId) -> ReportResponse:
     try:
         result = reporting.create_report(
             report_type=payload.type,
@@ -367,6 +383,7 @@ def create_report(payload: ReportCreateRequest) -> ReportResponse:
             user_notes=payload.user_notes,
             phone_number=payload.phone_number,
             status=payload.status,
+            user_id=user_id,
         )
     except reporting.InvalidReportError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
@@ -378,9 +395,9 @@ def create_report(payload: ReportCreateRequest) -> ReportResponse:
 
 
 @router.get("/reports", response_model=list[ReportResponse])
-def list_reports() -> list[ReportResponse]:
+def list_reports(user_id: UserId) -> list[ReportResponse]:
     try:
-        results = reporting.list_reports()
+        results = reporting.list_reports(user_id)
     except Exception:
         logger.exception("listing reports failed")
         raise HTTPException(status_code=500, detail=GENERIC_REPORT_ERROR_DETAIL) from None
@@ -393,9 +410,9 @@ def list_reports() -> list[ReportResponse]:
 # it wouldn't match a phone number anyway, but keeping this first is the
 # same defensive ordering FastAPI's own docs recommend for path vs literal.
 @router.get("/reports/number/{phone_number}", response_model=list[ReportResponse])
-def list_reports_for_number(phone_number: str) -> list[ReportResponse]:
+def list_reports_for_number(phone_number: str, user_id: UserId) -> list[ReportResponse]:
     try:
-        results = reporting.list_reports_by_phone_number(phone_number)
+        results = reporting.list_reports_by_phone_number(phone_number, user_id)
     except Exception:
         logger.exception("listing reports for phone_number=%r failed", phone_number)
         raise HTTPException(status_code=500, detail=GENERIC_REPORT_ERROR_DETAIL) from None
@@ -404,9 +421,9 @@ def list_reports_for_number(phone_number: str) -> list[ReportResponse]:
 
 
 @router.get("/reports/{report_id}", response_model=ReportResponse)
-def get_report(report_id: int) -> ReportResponse:
+def get_report(report_id: int, user_id: UserId) -> ReportResponse:
     try:
-        result = reporting.get_report(report_id)
+        result = reporting.get_report(report_id, user_id)
     except reporting.ReportNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from None
     except Exception:
@@ -417,9 +434,9 @@ def get_report(report_id: int) -> ReportResponse:
 
 
 @router.delete("/reports/{report_id}")
-def delete_report(report_id: int) -> JSONResponse:
+def delete_report(report_id: int, user_id: UserId) -> JSONResponse:
     try:
-        reporting.delete_report(report_id)
+        reporting.delete_report(report_id, user_id)
     except reporting.ReportNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from None
     except Exception:
