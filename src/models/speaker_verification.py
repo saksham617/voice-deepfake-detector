@@ -12,6 +12,7 @@ tests/test_speaker_verification_accuracy.py for the empirical basis of
 DEFAULT_MATCH_THRESHOLD.
 """
 
+import os
 import re
 import sys
 from datetime import datetime, timezone
@@ -31,7 +32,9 @@ MODEL_SAVEDIR = _PROJECT_ROOT / "pretrained_models" / "spkrec-ecapa-voxceleb"
 # Where enrolled speaker embeddings are persisted, one .pt file per contact.
 # *.pt is already gitignored project-wide (see .gitignore), so enrollments
 # -- runtime user data, not project assets -- are never committed.
-ENROLLMENT_DIR = _PROJECT_ROOT / "data" / "processed" / "speaker_embeddings"
+ENROLLMENT_DIR = (
+    Path(os.environ.get("VG_DATA_DIR") or _PROJECT_ROOT / "data" / "processed") / "speaker_embeddings"
+)
 
 # ECAPA-TDNN's expected input rate; speechbrain's own load_audio()
 # resamples/downmixes to this automatically (see _load_waveform), matching

@@ -11,6 +11,7 @@ SQLite (not Postgres) is a deliberate choice for a hackathon prototype: one
 file on disk, zero setup, good enough for a single-process demo backend.
 """
 
+import os
 import sqlite3
 import sys
 from contextlib import contextmanager
@@ -26,7 +27,8 @@ if str(_PROJECT_ROOT) not in sys.path:
 # (data/processed/speaker_embeddings/); data/processed/* is gitignored
 # except for explicit exceptions (see .gitignore), so this runtime database
 # is never committed.
-DB_PATH = _PROJECT_ROOT / "data" / "processed" / "reports.db"
+# VG_DATA_DIR moves everything the running app writes to one folder, e.g. a mounted disk.
+DB_PATH = Path(os.environ.get("VG_DATA_DIR") or _PROJECT_ROOT / "data" / "processed") / "reports.db"
 
 REPORT_TYPES = {"voice", "message", "speaker_verification"}
 VERDICTS = {"spoof", "bonafide", "suspicious", "safe"}
