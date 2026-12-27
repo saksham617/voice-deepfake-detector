@@ -36,16 +36,27 @@ def client():
         yield test_client
 
 
+def _asvspoof_clip(label: int) -> str:
+    try:
+        train_df = load_train_protocol()
+    except FileNotFoundError:
+        pytest.skip("ASVspoof 2019 LA is not downloaded (data/raw/asvspoof2019)")
+    return train_df.loc[train_df["label"] == label, "path"].iloc[0]
+
+
 @pytest.fixture(scope="module")
 def bonafide_path() -> str:
-    train_df = load_train_protocol()
-    return train_df.loc[train_df["label"] == 0, "path"].iloc[0]
+    return _asvspoof_clip(0)
 
 
 @pytest.fixture(scope="module")
 def spoof_path() -> str:
-    train_df = load_train_protocol()
-    return train_df.loc[train_df["label"] == 1, "path"].iloc[0]
+    return _asvspoof_clip(1)
+
+
+@pytest.fixture
+def speech_path() -> str:
+    return str(_PROJECT_ROOT / "tests" / "fixtures" / "real_speech.wav")
 
 
 def test_health_reports_model_ready(client):
@@ -89,14 +100,14 @@ def test_predict_rejects_unsupported_extension(client):
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
-def test_predict_transcodes_webm_upload(client, bonafide_path):
+def test_predict_transcodes_webm_upload(client, speech_path):
     """A format libsndfile can't decode directly (see legacy.py
     TRANSCODE_EXTENSIONS) should still reach the model, via the ffmpeg
     transcode step -- not get rejected the way it was before that step
     existed."""
     with tempfile.NamedTemporaryFile(suffix=".webm") as webm_file:
         subprocess.run(
-            ["ffmpeg", "-y", "-i", str(bonafide_path), webm_file.name],
+            ["ffmpeg", "-y", "-i", speech_path, webm_file.name],
             check=True,
             capture_output=True,
         )
@@ -142,11 +153,11 @@ def test_predict_refuses_to_judge_a_recording_without_speech(client, monkeypatch
     assert response.json() == {"detail": NO_SPEECH_ERROR_DETAIL}
 
 
-def test_predict_is_unavailable_without_a_trained_model(client, bonafide_path, monkeypatch):
+def test_predict_is_unavailable_without_a_trained_model(client, speech_path, monkeypatch):
     """An untrained model would answer with noise that looks like a verdict."""
     monkeypatch.setattr(app.state, "model_ready", False)
-    with open(bonafide_path, "rb") as f:
-        response = client.post("/predict", files={"file": ("a.flac", f, "audio/flac")})
+    with open(speech_path, "rb") as f:
+        response = client.post("/predict", files={"file": ("a.wav", f, "audio/wav")})
 
     assert response.status_code == 503
 

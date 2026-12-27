@@ -30,15 +30,15 @@ pip install -r requirements.txt
 ## Run the demo
 
 ```bash
-uvicorn backend.main:app                    # loads backend/models/aasist_indicw2v.pt if present (else wav2vec2-base, untrained)
+uvicorn backend.main:app                    # loads the model set in config/config.yaml
 #   VG_FEATURE_EXTRACTOR__BACKEND=dummy uvicorn ...   for a light, model-free run
 ```
 
-Open **http://localhost:8000/** → *Caller* and *Receiver* pages. Enter the same room code on
+Open **http://localhost:8000/live-call/** → *Caller* and *Receiver* pages. Enter the same room code on
 each, click connect. Speak (or play a clip) into the caller's mic; the receiver's gauge
 tracks the rolling spoof risk and banners a HIGH alert when it's sustained.
 
-- `GET /health` · `GET /config` · `POST /score` (multipart `file`) · `WS /ws/stream` · `WS /ws/signal/<room>`
+- Under `/live-call`: `GET /health` · `GET /config` · `POST /score` (multipart `file`) · `WS /ws/stream` · `WS /ws/signal/<room>`
 
 Score a single clip end to end (with a webhook catcher):
 
@@ -53,9 +53,9 @@ is enough to see *a* score but not to reliably latch a sustained HIGH.
 
 ### Browser demo walkthrough
 
-1. `uvicorn backend.main:app` — open **http://localhost:8000/** in two tabs (or two devices on
-   the same network): [`/caller.html`](http://localhost:8000/caller.html) and
-   [`/receiver.html`](http://localhost:8000/receiver.html).
+1. `uvicorn backend.main:app` — open **http://localhost:8000/live-call/** in two tabs (or two devices on
+   the same network): [`/live-call/caller.html`](http://localhost:8000/live-call/caller.html) and
+   [`/live-call/receiver.html`](http://localhost:8000/live-call/receiver.html).
 2. Enter the same room code on both (default `demo`), click **Start mic & connect** on the
    caller and **Join & analyse** on the receiver. They auto-connect over WebRTC via
    `/ws/signal/<room>` (first joiner offers, second answers) — no manual SDP copy-paste needed.

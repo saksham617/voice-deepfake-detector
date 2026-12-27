@@ -1,15 +1,10 @@
-# Lean runtime dependencies for the FastAPI inference backend only -- NOT the
-# full training/experimentation stack (excludes scikit-learn, matplotlib,
-# torch's GPU/CUDA extras, etc.), to keep the deployed image small.
+# Runtime dependencies for the FastAPI backend only, not the training and evaluation stack.
 #
-# torch is installed separately (see Dockerfile) from the CPU-only PyTorch
-# index, since the default PyPI wheel for Linux pulls in multi-GB CUDA
-# runtime packages this app never uses (CNN inference here is CPU-only,
-# single file at a time).
+# The Dockerfile installs torch and torchaudio first, from the CPU-only PyTorch index, because
+# the default Linux wheels pull in multi-GB CUDA packages this app never uses.
 #
-# Versions match the project's main requirements.txt for proven compatibility.
-# Transitive deps (scipy, numba, llvmlite, soxr, pooch, etc., pulled in by
-# librosa) are left unpinned here and resolved normally by pip.
+# Versions match the project's main requirements.txt. Other transitive dependencies (scipy,
+# numba, soxr, ...) are resolved by pip.
 
 fastapi==0.141.1
 uvicorn==0.52.4
@@ -20,14 +15,17 @@ soundfile==0.14.0
 numpy==2.5.2
 pandas==3.0.5
 
+# Message check (src/models/message_detection.py). Pinned: the saved classifier only loads
+# reliably with the version that wrote it.
+scikit-learn==1.9.0
+
 # Speaker verification (src/models/speaker_verification.py): SpeechBrain's
 # pretrained ECAPA-TDNN, downloaded from Hugging Face Hub at first load.
 speechbrain==1.1.1
 torchaudio==2.11.0
 
-# Live-call streaming subsystem (backend/inference, backend/api/websocket.py):
-# AASIST classifier over a wav2vec2/IndicWav2Vec SSL frontend, config loaded
-# via YAML, served over WebSocket.
+# Voice detection for live calls and uploads (backend/inference, backend/api/websocket.py):
+# XLS-R speech encoder, YAML config, WebSocket streaming.
 transformers==5.16.1
 huggingface_hub==1.30.0
 websockets==17.1

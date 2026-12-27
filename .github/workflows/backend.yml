@@ -1,0 +1,49 @@
+name: Backend
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker:
+    name: Build image and run tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7  # leaves Git LFS files as pointers; the app doesn't use them
+
+      - name: Build the image
+        run: docker build -t voiceguard .
+
+      - name: Start it and check a recording
+        run: |
+          docker run -d --name app -p 8000:8000 -v voiceguard-data:/data voiceguard
+          for _ in $(seq 60); do
+            curl -fs localhost:8000/health && break
+            sleep 2
+          done
+          curl -fsS localhost:8000/health | tee health.json
+          jq -e 'all(.[]; . == true or . == "ok")' health.json
+          curl -fsS -F file=@tests/fixtures/real_speech.wav localhost:8000/predict | tee result.json
+          jq -e '.prediction == "bonafide" or .prediction == "spoof"' result.json
+          curl -fsS -F name=Test -F file=@tests/fixtures/real_speech.wav localhost:8000/enroll_speaker
+
+      - name: Show the app's log
+        if: always()
+        run: docker logs app; docker rm -f app
+
+      - name: Run the tests inside the image
+        run: |
+          docker run --rm --user root --env VG_DATA_DIR= --env VG_TRANSCRIPTION__ENGINE= \
+            -v "$PWD:/repo" -w /repo voiceguard sh -c '
+              ln -s /app/pretrained_models pretrained_models
+              pip install -q --root-user-action=ignore pytest==9.1.1 httpx==0.28.1 &&
+              python -m pytest -rs'

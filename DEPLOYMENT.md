@@ -1,51 +1,43 @@
 # Deployment
 
-Two independent pieces: a FastAPI backend (Docker) serving the trained CNN,
-and a static frontend (Vite build) that calls it. No database, no queue --
-single-file inference, so this is deliberately the simplest architecture
-that works.
+Two pieces: a FastAPI backend in Docker, and a static frontend that calls it.
+
+> **Don't put this on a public address yet.** There is no login or rate limit. Anyone who can
+> reach the backend can read and delete reports, list and enroll contacts, and use up its CPU.
 
 ## Backend (Docker)
 
+```bash
+docker build -t voiceguard .
+docker run -p 8000:8000 -v voiceguard-data:/data \
+  -e CORS_ORIGINS=https://your-frontend.example.com voiceguard
 ```
-docker build -t voice-deepfake-backend .
-docker run -p 8000:8000 \
-  -e CORS_ORIGINS=https://your-frontend-host.example.com \
-  voice-deepfake-backend
-```
 
-Environment variables:
-- `PORT` -- defaults to 8000. Most hosts (Render, Railway, etc.) inject this automatically.
-- `CORS_ORIGINS` -- comma-separated allowed origins. Defaults to `*` (fine for local dev); set this explicitly to your deployed frontend's URL in production.
+The build downloads the pretrained models (about 1.3 GB) into the image, so a container starts
+without fetching anything. The trained detector (`backend/models/layer_probe.pt`) and message
+classifier are in git, so a plain clone has everything the build needs. You can skip the older
+model in Git LFS with `GIT_LFS_SKIP_SMUDGE=1 git clone ...`.
 
-The image installs a CPU-only torch build (see Dockerfile) and only the
-backend's runtime dependencies (`backend/requirements.txt`) -- not
-scikit-learn, matplotlib, or the training/evaluation code, which the
-inference path never imports.
+**Size:** plan for 4 GB of RAM (it peaked at 2.3 GB on a Mac) and at least 2 CPU cores. Free
+512 MB tiers are too small. Run a single instance: live-call rooms are kept in memory.
 
-The trained checkpoint (`data/processed/models/cnn_baseline.pt`, ~13MB) is
-committed to git as a deliberate, narrow exception to the usual
-"dataset-derived artifacts stay out of git" rule (see `.gitignore`), so a
-plain `git clone` + `docker build` has everything it needs -- no external
-storage or download step required.
+**Storage:** reports and enrolled voices are written to `/data`. Without a volume they are lost on
+every redeploy. The folder must be writable by user ID 1000.
 
-Health check: `GET /health` -> `200 {"status": "ok", "model_ready": true}` if the
-CNN checkpoint loaded successfully at startup, or `503 {"status": "error", "model_ready": false}`
-if it didn't -- so a load balancer/host correctly treats a failed model load
-as unhealthy rather than routing traffic to a broken instance.
+| Variable | Default | |
+|---|---|---|
+| `CORS_ORIGINS` | `*` | Comma-separated sites allowed to call the API. Set it to your frontend's URL. It isn't access control. |
+| `PORT` | `8000` | Most hosts set this themselves. |
+| `VG_DATA_DIR` | `/data` | Where reports and enrolled voices are saved. |
+| `VG_TRANSCRIPTION__ENGINE` | `off` | `cloud` turns on live transcripts; also set `DEEPGRAM_API_KEY`. This sends call audio to Deepgram and writes part of each transcript to the logs. |
 
-### Model artifacts
+Any setting in `config/config.yaml` can be overridden the same way, as `VG_<SECTION>__<KEY>`.
 
-The project contains three model implementations: CNN, SVM, and Random
-Forest. Only the CNN has a persisted model artifact:
-`data/processed/models/cnn_baseline.pt`. The deployed FastAPI inference
-service uses this CNN checkpoint.
+**Health check:** `GET /health` returns 200 once the voice model has loaded and 503 if it failed.
+It also reports the speaker, message, reports and live-call parts separately.
 
-The SVM and Random Forest models are not stored as standalone model files.
-They are retrained on demand from the cached MFCC feature matrices in
-`data/processed/features/*.npz`. This is intentional because training from
-the cached features is fast enough that persistent SVM/RF artifacts are
-unnecessary.
+**HTTPS:** browsers only allow microphone access on HTTPS sites (or localhost), and an HTTPS site
+can only call an HTTPS backend. The host must also support WebSockets for live calls.
 
 ## Frontend (static build)
 
