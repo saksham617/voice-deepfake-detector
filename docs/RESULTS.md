@@ -16,8 +16,8 @@ Simulated live call: 4 s windows every 1 s, first 20 s of each clip, through the
 
 A near-identical model from the same data (different held-out tools) scored whole clips, averaging
 three windows, with the cutoff fixed beforehand on held-out training sources: 58 / 61 fakes
-flagged, 0 / 32 real. EER 2.4%, against 21.6% for epoch 6. No ElevenLabs audio, the tool behind
-the test fakes, was used in training.
+flagged, 0 / 32 real. EER 2.4%, against 21.6% for epoch 6. No ElevenLabs audio was used in
+training; it made the 30 `ai_source` clips. The tool behind the 31 `ai_replayed` clips isn't recorded.
 
 Uploaded whole to the app's `/predict` on the same clips (3-10 windows spread over each file,
 windows without speech skipped): **59 / 61 fakes flagged, 0 / 32 real voices flagged**, about 1 s
