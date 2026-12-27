@@ -122,5 +122,5 @@ Interactive docs are at http://localhost:8000/docs while the backend is running.
 .venv/bin/python -m pytest
 ```
 
-Some backend tests use clips from the ASVspoof 2019 LA dataset, which isn't in this repo. They
-expect it in `data/raw/asvspoof2019/`.
+Tests that need datasets outside this repo are skipped when the data isn't there. On every pull
+request, GitHub builds the Docker image, uploads a clip to it, and runs the tests inside it.
