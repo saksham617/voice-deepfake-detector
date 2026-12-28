@@ -1,8 +1,34 @@
-# Layer-probe detector (2026-12-26): current best
+# Layer-probe detector (retrained 2026-12-28): current best
 
 Linear classifiers on layers 8-18 of frozen XLS-R-300m, averaged
-(`backend/inference/layer_probe.py`, trained by `training/layer_probe.py`). Every earlier
-checkpoint used only the last layer. The app uses it for both live calls and file uploads.
+(`backend/inference/layer_probe.py`). Every earlier checkpoint used only the last layer. The app
+uses it for both live calls and file uploads.
+
+The 2026-12-26 version was trained by `training/layer_probe.py`. The current one uses the same
+method on more data, with experiment scripts that are not in this repository yet:
+
+- a 30-minute recording of 310 real and AI clips played through a laptop speaker into a phone
+  (241 for training, 69 held out)
+- 698 XTTS voice clones (198 Hindi, 500 English)
+- 1,113 clips of everyday English speech (People's Speech)
+- simulated social-media damage: app codecs, music, editing, and speaker replay
+
+## The two versions compared
+
+| test | 2026-12-26 | **current** |
+|---|---|---|
+| ML-ITW EER (never trained on) | 37.5% | **29.3%** (95% range of the change: -10.4 to -5.9 points) |
+| ML-ITW EER, Hindi | 34.8% | **24.0%** |
+| ML-ITW real clips flagged / fakes caught | 20% / 40% | **13% / 52%** |
+| In-the-Wild EER (used to choose the recipe and cutoff) | 14.0% | **9.5%** |
+| In-the-Wild real clips flagged / fakes caught | 63% / 98% | **27% / 97%** |
+| 93 clips uploaded: fakes caught / real flagged | 59 of 61 / 0 of 32 | 59 of 61 / 0 of 32 |
+| 93 clips, simulated live call: fakes reaching HIGH / real | **50 of 61** / 0 of 32 | 45 of 61 / 0 of 32 |
+
+On replayed clips held out from training (4 folds; a test clip's file, speech tool and cloned
+speaker were removed from all training data), the EER fell from 23.2% to 11.0%, and Hindi XTTS
+clones caught rose from 0 to 20 of 24. The earlier model missed those clones even without replay,
+probably because every training recording made in that style was real.
 
 ## 93 real-world clips (61 fake, 32 real)
 
@@ -12,9 +38,10 @@ Simulated live call: 4 s windows every 1 s, first 20 s of each clip, through the
 |---|---|---|
 | epoch 10 (`aasist_indicw2v.pt`, the previous app default) | 11 / 61 | 1 / 32 |
 | epoch 6 | 4 / 61 | 0 / 32 |
-| **layer probe** | **50 / 61** | **0 / 32** |
+| layer probe, 2026-12-26 | 50 / 61 | 0 / 32 |
+| **layer probe, current** | **45 / 61** | **0 / 32** |
 
-A near-identical model from the same data (different held-out tools) scored whole clips, averaging
+A near-identical model to the 2026-12-26 version (different held-out tools) scored whole clips, averaging
 three windows, with the cutoff fixed beforehand on held-out training sources: 58 / 61 fakes
 flagged, 0 / 32 real. EER 2.4%, against 21.6% for epoch 6. No ElevenLabs audio was used in
 training; it made the 30 `ai_source` clips. The tool behind the 31 `ai_replayed` clips isn't recorded.
@@ -31,19 +58,27 @@ per upload on a laptop CPU.
 |---|---|---|
 | epoch 6 | 47.3% | 54.4% |
 | layer probe, before adding 64 speech tools | 39.3% | 39.9% |
-| **layer probe** | **36.6%** (95% CI 34-39) | **34.8%** |
+| layer probe, 2026-12-26 | 37.5% | 34.8% |
+| **layer probe, current** | **29.3%** | **24.0%** |
+
+An earlier version of this page gave 36.6% for the 2026-12-26 model. The file the app used scores 37.5%.
 
 The ML-ITW paper (arXiv 2603.05852) reports 40-50% for published detectors on the full set, and
 27.7% for its best training corpus. Our number is on a sample, so it is only roughly comparable.
 
 ## What to keep in mind
 
-- **Not a general detector.** On ML-ITW, at the shipped cutoff, about 21% of real clips are
-  flagged and only 44% of fakes caught. Edited social-media audio is not supported.
+- **Not a general detector.** On ML-ITW, at the shipped cutoff, about 13% of real clips are
+  flagged and only 52% of fakes caught. Edited social-media audio is not supported.
+- **Replayed read speech is a weak spot.** 10 of 11 held-out audiobook-style recordings played
+  through a speaker were still flagged as fake (7 of 11 before).
+- **One replay setup.** The recording covers one room, one speaker and one phone, and all its
+  Hindi clones come from one tool.
 - The 93 clips come from a handful of speakers and were looked at repeatedly while developing
   this model, so those figures are optimistic. New speakers and phones are needed to confirm them.
 - What helped: more varied real speech (especially call-centre audio), then many different
-  speech tools. XTTS clones alone made results worse.
+  speech tools, then XTTS clones together with the replay recording. XTTS clones alone made an
+  earlier model worse.
 - **Research use only.** MLAAD-tiny is CC BY-NC, and the Indian-language clips have unclear
   rights. Both must be replaced before any commercial use.
 - Epochs 4 and 6 need XLS-R's final LayerNorm on the last layer; epochs 10 and 23 need it
