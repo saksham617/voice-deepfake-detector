@@ -17,8 +17,8 @@ audio was used in training.
 | | Fakes caught | Real voices wrongly flagged |
 |---|---|---|
 | **Uploaded recordings** | **59 of 61** | **0 of 32** |
-| **Live calls** (HIGH alert, simulated from the same clips) | **50 of 61** | **0 of 32** |
-| Live calls, previous model | 11 of 61 | 1 of 32 |
+| **Live calls** (HIGH alert, simulated from the same clips) | **45 of 61** | **0 of 32** |
+| Live calls, original last-layer model | 11 of 61 | 1 of 32 |
 
 An upload takes about 1 second on a laptop CPU. A live call is re-scored every second.
 
@@ -27,8 +27,8 @@ An upload takes about 1 second on a laptop CPU. A live call is re-scored every s
 - **Few speakers.** The real clips come from a handful of people, and the set was looked at many
   times during development, so expect lower accuracy on new voices.
 - **Social-media audio is not supported.** On ML-ITW, an independent set of social-media clips,
-  the error rate (EER) is 36.6%. Published detectors score 40-50% on the full set; ours was
-  measured on a sample.
+  the error rate (EER) is 29.3%, and about half the fakes are missed. Published detectors score
+  40-50% on the full set; ours was measured on a sample.
 - **Not proof.** Treat a warning as a reason to hang up and call back on a number you know.
 - **Research use only.** Some training audio is licensed for non-commercial use or has unclear
   rights.
@@ -52,9 +52,9 @@ Here, the middle layers separated real from synthetic speech much better, so Voi
 model frozen and trains one small linear classifier on each of layers 8 to 18. The trained part is
 about 90 KB.
 
-What else helped was training data: 64 different speech tools, real call-centre audio, and phone,
-echo, noise and MP3 effects applied equally to real and fake clips so that neither can be
-recognised by its recording quality.
+What else helped was training data: 64 different speech tools, voice clones, real call-centre
+audio, clips replayed through a speaker into a phone, and phone, echo, noise and MP3 effects
+applied equally to real and fake clips so that neither can be recognised by its recording quality.
 
 ## Features
 
